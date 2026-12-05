@@ -1,0 +1,57 @@
+# 发布正式 Release 后构建四个平台的 TUI；不包含个人 .runtime 或 mihomo。
+# 修改时间：2026-12-06 03:00:00 +08:00
+name: Build TUI release assets
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    if: ${{ !github.event.release.prerelease }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            target: aarch64-apple-darwin
+            asset: clash-tui-darwin-arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: clash-tui-darwin-amd64
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            asset: clash-tui-linux-amd64-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            asset: clash-tui-linux-arm64-musl
+    runs-on: ${{ matrix.runner }}
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      BUILD_TARGET: ${{ matrix.target }}
+      ASSET_NAME: ${{ matrix.asset }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - name: Prepare Rust and Linux toolchain
+        shell: bash
+        run: |
+          rustup update stable --no-self-update
+          rustup target add "$BUILD_TARGET"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y musl-tools
+          fi
+      - name: Build
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then export CC=musl-gcc; fi
+          cargo build --locked --release --manifest-path tui/Cargo.toml --target "$BUILD_TARGET"
+          cp "tui/target/$BUILD_TARGET/release/clash-tui" "$ASSET_NAME"
+          if [[ "$RUNNER_OS" == macOS ]]; then codesign --force --sign - "$ASSET_NAME"; fi
+          shasum -a 256 "$ASSET_NAME" > "$ASSET_NAME.sha256"
+      - name: Upload to existing release
+        shell: bash
+        run: gh release upload "$RELEASE_TAG" "$ASSET_NAME" "$ASSET_NAME.sha256" --clobber

@@ -120,3 +120,12 @@ Rust 1.85+ 可在 macOS 原生构建；PID 检查使用 `libc::kill(pid, 0)`，
 只有自动组可达及循环引用等场景。节点切换先读取最新 `/proxies`，验证每条
 Selector 成员边后从叶子向根提交。Rules 的首项向上跳转在分组列表、详情和空列表
 中分别验证；不会触发规则编辑、节点切换或代理启停。
+
+## 正式 Release 构建
+
+<!-- 修改时间：2026-12-06 03:00:00 +08:00 -->
+
+发布正式 GitHub Release 会触发 `.github/workflows/release-tui.yml`，从该 Release
+的 tag 构建 macOS arm64/amd64 和 Linux arm64/amd64 musl 四个二进制，附加 SHA-256
+文件后上传到同一个 Release。初始化从 latest stable 选择平台资产，并使用 GitHub
+API 返回的资产摘要验证下载。流水线只构建 TUI，不打包 `.runtime` 或 Mihomo。
