@@ -14,6 +14,15 @@ use anyhow::{bail, Context, Result};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if env::args().any(|arg| arg == "--version" || arg == "-V") {
+        let metadata: serde_json::Value = serde_json::from_str(include_str!("../../release.json"))?;
+        println!(
+            "clash-tui v{}\n开发验证内核：Mihomo {}",
+            env!("CARGO_PKG_VERSION"),
+            metadata["mihomo_version"].as_str().unwrap_or("unknown")
+        );
+        return Ok(());
+    }
     let compile_only = env::args().any(|arg| arg == "--compile-rules");
     let work_dir = parse_work_dir()?;
     if compile_only {

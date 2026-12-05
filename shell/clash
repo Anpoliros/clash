@@ -696,6 +696,7 @@ main() {
         init) "$PYTHON_BIN" "$SCRIPT_DIR/init.py" --runtime "$CLASH_DIR" --config "$CONFIG_FILE" --bin-dir "$TUI_BIN_DIR" "$@" ;;
         tui) tui_cmd "$@" ;;
         providers) with_state_lock providers_cmd "$@" ;;
+        --version|-V) "$PYTHON_BIN" -c 'import json,sys; d=json.load(open(sys.argv[1])); print("clash v"+d["version"]); print("开发验证内核：Mihomo "+d["mihomo_version"])' "$PROJECT_DIR/release.json" ;;
         help|-h|--help) usage ;;
         *) usage; return 1 ;;
     esac

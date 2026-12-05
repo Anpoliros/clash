@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from urllib.error import URLError
 
-from releases import install, platform_names
+from releases import install, platform_names, METADATA
 
 
 def initialize(runtime: Path, config: Path) -> None:
@@ -56,7 +56,8 @@ def main():
         description='创建运行目录，再可选下载当前平台组件并注册 zsh/bash。不会启动代理。',
         epilog='不带子命令时交互询问；tui/mihomo 直接下载指定组件，不修改 shell 注册。',
     )
-    parser.add_argument('component', nargs='?', choices=['tui', 'mihomo'], help='仅下载最新正式 TUI 或 Mihomo 内核')
+    parser.add_argument('component', nargs='?', choices=['tui', 'mihomo'], help='下载最新正式 TUI 或开发验证版本的 Mihomo 内核')
+    parser.add_argument('--latest', action='store_true', help='仅用于 init mihomo：显式下载最新内核，不使用开发验证版本')
     parser.add_argument('-y', '--yes', action='store_true', help='初始化后所有可选项自动选择 yes')
     parser.add_argument('--runtime', required=True, type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--config', required=True, type=Path, help=argparse.SUPPRESS)
@@ -64,13 +65,16 @@ def main():
     args = parser.parse_args()
     if not args.component and not args.yes and not sys.stdin.isatty():
         parser.error('交互初始化需要终端；自动初始化请使用 clash init -y')
+    if args.latest and args.component != "mihomo":
+        parser.error("--latest 仅用于 clash init mihomo")
     platform_names()  # 不支持平台时，在任何写入前报错。
     initialize(args.runtime, args.config)
     failures = []
     for component in ([args.component] if args.component else ['mihomo', 'tui']):
-        if args.component or confirm(f'下载当前平台的最新 {component}？', args.yes):
+        label = f'Mihomo {METADATA["mihomo_version"]}（开发验证版本）' if component == 'mihomo' and not args.latest else f'最新 {component}'
+        if args.component or confirm(f'下载当前平台的 {label}？', args.yes):
             try:
-                install(component, args.runtime, args.bin_dir)
+                install(component, args.runtime, args.bin_dir, use_latest=True) if args.latest else install(component, args.runtime, args.bin_dir)
             except (OSError, ValueError, URLError, subprocess.CalledProcessError) as error:
                 failures.append(component)
                 print(f'{component} 安装失败：{error}', file=sys.stderr)

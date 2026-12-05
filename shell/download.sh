@@ -111,16 +111,7 @@ case "${1:-}" in
         usage
         ;;
     *)
-        version="$1"
-        source="github"
-        shift
-        while [ "$#" -gt 0 ]; do
-            case "$1" in
-                --github) source="github"; shift ;;
-                --gitea) source="gitea"; shift ;;
-                *) usage >&2; exit 1 ;;
-            esac
-        done
-        download_tui "$version" "$source"
+        echo '请使用 clash init tui 下载最新 TUI；指定版本的历史下载入口已移除。' >&2
+        exit 1
         ;;
 esac

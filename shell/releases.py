@@ -18,6 +18,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+METADATA = json.loads((Path(__file__).resolve().parents[1] / 'release.json').read_text())
+
 REPOSITORIES = {'tui': 'Anpoliros/clash', 'mihomo': 'MetaCubeX/mihomo'}
 
 
@@ -50,22 +52,24 @@ def open_url(url):
     return urllib.request.urlopen(request, timeout=30)
 
 
-def latest(component):
+def latest(component, version=None):
     repo = REPOSITORIES[component]
     try:
-        with open_url(f'https://api.github.com/repos/{repo}/releases/latest') as response:
+        endpoint = 'latest' if version is None else 'tags/' + version
+        with open_url(f'https://api.github.com/repos/{repo}/releases/{endpoint}') as response:
             release = json.load(response)
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            raise ValueError(f'{repo} 尚无正式 Release；TUI 可暂用 clash tui --build 从源码构建' if component == 'tui' else f'{repo} 未找到正式 Release') from error
+            raise ValueError(f'{repo} 尚无正式 Release；TUI 可暂用 clash tui --build 从源码构建' if component == 'tui' else f'{repo} 未找到指定 Release {version or "latest"}；可显式使用 clash init mihomo --latest') from error
         raise
     if release.get('draft') or release.get('prerelease'):
         raise ValueError('下载源未返回稳定 Release')
     return release
 
 
-def install(component: str, runtime: Path, bin_dir: Path) -> Path:
-    release = latest(component)
+def install(component: str, runtime: Path, bin_dir: Path, use_latest=False) -> Path:
+    version = METADATA['mihomo_version'] if component == 'mihomo' and not use_latest else None
+    release = latest(component, version) if version else latest(component)
     name = asset_name(component, release['tag_name'])
     asset = next((a for a in release['assets'] if a['name'] == name), None)
     if asset is None:

@@ -66,7 +66,8 @@ bash shell/clash init            # 第一次尚未注册 clash 时使用
 clash init                      # 创建目录，然后逐项询问
 clash init -y                   # 可选项全部 yes
 clash init tui                  # 仅下载最新正式 TUI
-clash init mihomo               # 仅下载最新正式内核
+clash init mihomo               # 下载开发验证时使用的固定内核
+clash init mihomo --latest      # 显式选择最新正式内核
 ```
 
 默认流程保留已有配置与规则，然后询问是否下载内核、TUI、注册 zsh、注册 bash。
@@ -98,3 +99,11 @@ Mac 下载产物会做本地 ad-hoc 签名，不代表 Apple 公证。
 Python：`python3 -m unittest discover -s shell/tests`。
 Rust：`cargo test --release --manifest-path tui/Cargo.toml`。
 测试使用隔离目录，不开关真实系统代理或内核。
+
+## 发布版本与兼容基准
+
+`release.json` 记录项目版本和开发验证内核版本。`clash --version` 展示这两项；
+当前项目版本为 0.1.0，Mihomo 基准为 v1.19.34。`init mihomo` 使用该固定版本的
+官方 Release；获取失败会提示重试或显式 `init mihomo --latest`，不静默更换内核。
+TUI 继续下载本项目最新稳定 Release。版本和 Cargo.toml 应在发布前同步，版本号
+最终由维护者决定；本次不打 tag、不创建 Release。

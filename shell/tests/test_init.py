@@ -61,6 +61,22 @@ class InitTest(unittest.TestCase):
             self.assertIn('# keep zsh content',text)
             self.assertIn(work+'/private-runtime',text)
 
+    def test_project_and_cargo_versions_match(self):
+        import re
+        metadata=json.loads((TEST_DIR.parents[1]/'release.json').read_text())
+        cargo=(TEST_DIR.parents[1]/'tui/Cargo.toml').read_text()
+        self.assertEqual(re.search(r'^version = "([^"]+)"',cargo,re.M).group(1),metadata['version'])
+
+    def test_kernel_defaults_to_tested_version_and_latest_is_explicit(self):
+        with tempfile.TemporaryDirectory(dir=TEST_DIR) as work:
+            root=Path(work)
+            with patch('releases.latest',return_value={'tag_name':'v1','assets':[]}) as get:
+                with self.assertRaises(ValueError): releases.install('mihomo',root,root/'bin')
+                get.assert_called_once_with('mihomo',releases.METADATA['mihomo_version'])
+            with patch('releases.latest',return_value={'tag_name':'v1','assets':[]}) as get:
+                with self.assertRaises(ValueError): releases.install('mihomo',root,root/'bin',use_latest=True)
+                get.assert_called_once_with('mihomo')
+
     def test_platform_asset_mapping(self):
         self.assertEqual(releases.asset_name('mihomo','v1','Linux','x86_64'), 'mihomo-linux-amd64-compatible-v1.gz')
         self.assertEqual(releases.asset_name('mihomo','v1','Darwin','arm64'), 'mihomo-darwin-arm64-v1.gz')
