@@ -357,6 +357,7 @@ def provider_definition(args: argparse.Namespace) -> CommentedMap:
 def add_provider(root: MutableMapping[str, Any], args: argparse.Namespace) -> list[str]:
     name = provider_name(args.name)
     providers = ensure_providers(root)
+    initializing = root.get("clash-init-placeholder") is True
     providers[name] = provider_definition(args)
 
     anchor_use = root.get("use")
@@ -373,8 +374,12 @@ def add_provider(root: MutableMapping[str, Any], args: argparse.Namespace) -> li
             group_name = str(group.get("name") or "")
             if group_name in target_names:
                 append_unique(group, "use", name)
+                if initializing and list(group.get("proxies") or []) == ["REJECT"]:
+                    group["proxies"] = CommentedSeq()
                 updated_groups.append(group_name)
 
+    if initializing and updated_groups:
+        root.pop("clash-init-placeholder", None)
     messages = [f"Provider added: {name}", f"Path: {providers[name].get('path', '-')}"]
     if not updated_groups:
         messages.append("Warning: 未找到目标策略组，Provider 已添加但尚未被 proxy-groups 引用")

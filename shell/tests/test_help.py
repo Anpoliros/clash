@@ -12,7 +12,7 @@ class HelpTest(unittest.TestCase):
     def test_subcommands_show_help_without_creating_runtime_files(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'shell/tests') as work:
             env = dict(os.environ, CLASH_DIR=work, CLASH_LOGS_DIR=work+'/logs')
-            for cmd in ['on','shell','sys','tun','off','status','log','sync','tui','providers']:
+            for cmd in ['init','on','shell','sys','tun','off','status','log','sync','tui','providers']:
                 for flag in ['-h','--help']:
                     result = subprocess.run(['bash',str(ROOT/'shell/clash'),cmd,flag],env=env,capture_output=True,text=True)
                     self.assertEqual(result.returncode,0,result.stderr)

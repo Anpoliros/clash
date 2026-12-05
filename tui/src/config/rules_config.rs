@@ -88,6 +88,7 @@ pub fn save(config: &Path, _work: &Path, state: &RulesConfig, backup: bool) -> R
         "mihomo-darwin-arm64",
         "mihomo-darwin-amd64",
         "mihomo-linux-amd64-v1",
+        "mihomo-linux-arm64",
     ]
     .iter()
     .map(|name| _work.join(name))

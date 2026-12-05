@@ -18,6 +18,7 @@ CLASH_DIR="${CLASH_DIR:-$PROJECT_DIR/.runtime}"
 case "$(uname -s):$(uname -m)" in
     Darwin:arm64) DEFAULT_CLASH_BIN="mihomo-darwin-arm64" ;;
     Darwin:x86_64) DEFAULT_CLASH_BIN="mihomo-darwin-amd64" ;;
+    Linux:aarch64|Linux:arm64) DEFAULT_CLASH_BIN="mihomo-linux-arm64" ;;
     *) DEFAULT_CLASH_BIN="mihomo-linux-amd64-v1" ;;
 esac
 CLASH_BIN="${CLASH_BIN:-$CLASH_DIR/$DEFAULT_CLASH_BIN}"
@@ -692,6 +693,7 @@ main() {
                 *) command_help sys; return 1 ;;
             esac ;;
 
+        init) "$PYTHON_BIN" "$SCRIPT_DIR/init.py" --runtime "$CLASH_DIR" --config "$CONFIG_FILE" --bin-dir "$TUI_BIN_DIR" "$@" ;;
         tui) tui_cmd "$@" ;;
         providers) with_state_lock providers_cmd "$@" ;;
         help|-h|--help) usage ;;

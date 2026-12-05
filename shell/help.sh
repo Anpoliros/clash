@@ -3,6 +3,7 @@
 usage() {
     cat <<'EOF'
 用法：
+  clash init          初始化运行目录、下载组件并注册 shell
   clash on            启动到默认模式
   clash shell         启动/切换到环境变量模式
   clash sys           启动/切换到系统代理模式

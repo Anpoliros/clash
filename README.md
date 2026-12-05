@@ -20,8 +20,7 @@
 ```
 
 公开配置示例在 `examples/config.yaml`。内核、Geo 数据和 Web 面板均属于运行数据，
-不再放入源码版本。当前下载和首次初始化流程尚待完善；现有用户可迁移完整的运行
-目录，或通过 `CLASH_DIR` 指定已有目录。`mihomo` 兼容链接仅供本机迁移期间旧进程使用。
+不再放入源码版本。使用 `clash init` 初始化，或通过 `CLASH_DIR` 指定已有目录。`mihomo` 兼容链接仅供本机迁移期间旧进程使用。
 
 ## 使用
 
@@ -60,10 +59,39 @@ clash tui --build
 
 支持绝对路径的 `CARGO_TARGET_DIR`，构建产物安装到 `.runtime/bin/`。
 
-## 当前下载入口
+## 初始化与下载
 
-`clash tui --download rustup` 只下载 rustup 安装脚本，不执行它、不安装 Rust。
-TUI release 下载源仍为占位配置，目前请使用源码构建。
+```sh
+bash shell/clash init            # 第一次尚未注册 clash 时使用
+clash init                      # 创建目录，然后逐项询问
+clash init -y                   # 可选项全部 yes
+clash init tui                  # 仅下载最新正式 TUI
+clash init mihomo               # 仅下载最新正式内核
+```
+
+默认流程保留已有配置与规则，然后询问是否下载内核、TUI、注册 zsh、注册 bash。
+新配置为 controller 生成随机 secret，不包含示例订阅或机器专属 UID；未添加机场时
+明确拒绝流量。`clash providers add` 会移除初始占位，绑定新机场到自动/手动组。
+初始化不启动或热加载内核，不切换系统代理，不安装 Rust。
+
+下载从 GitHub API 查询 latest stable Release，根据当前系统及 CPU 选择对应资产：
+
+- TUI：`Anpoliros/clash` 的 `clash-tui-darwin-arm64`、`clash-tui-darwin-amd64`、
+  `clash-tui-linux-amd64-musl` 或 `clash-tui-linux-arm64-musl`，安装到 `.runtime/bin/`。
+- Mihomo：`MetaCubeX/mihomo` 官方 Release 的对应 `.gz`，解压到 `.runtime/`。
+  x86 使用 compatible 构建；Linux x86 保留历史安装文件名 `mihomo-linux-amd64-v1`。
+
+下载必须通过 GitHub 资产 SHA-256 校验，失败保留旧文件；安装前保留一份 `.previous`。
+没有 Release、缺少对应平台产物或摘要时明确失败，继续其余初始化步骤，最终返回非零。
+Mac 下载产物会做本地 ad-hoc 签名，不代表 Apple 公证。
+
+仓库的 `.github/workflows/release-tui.yml` 在发布正式 GitHub Release 后构建并上传
+四个平台的 TUI 与校验文件。构建结束前，初始化可能提示对应资产尚不存在；
+等待流水线完成后重试 `clash init tui`。目前首个正式 TUI Release 尚待发布。
+
+旧 `clash tui --download rustup` 仅下载 rustup 脚本，供开发者使用；不执行脚本，
+普通用户使用预编译 Release 无需 Rust。旧 TUI 版本下载源是历史占位入口，
+请使用 `clash init tui`，不再依赖它。
 
 ## 验证
 
