@@ -1,5 +1,5 @@
 //! 应用状态与事件循环：明确拆分 UI state、runtime state 与 mihomo state。
-//! 修改时间：2026-12-05 23:50:00 +08:00
+//! 修改时间：2026-12-06 00:30:00 +08:00
 
 use std::{collections::HashMap, io};
 
@@ -501,10 +501,6 @@ impl App {
     }
 
     async fn select_node(&mut self, provider_idx: usize, node_idx: usize) -> Result<()> {
-        let Some(node_group) = self.mihomo.node_group.clone() else {
-            self.ui.status = "未找到可切换的 Selector 组".into();
-            return Ok(());
-        };
         let Some(node) = self
             .mihomo
             .providers
@@ -515,17 +511,16 @@ impl App {
             return Ok(());
         };
 
-        self.boot
-            .client
-            .select_proxy(&node_group, &node.name)
-            .await?;
-        if let Some(root_group) = self.mihomo.root_group.clone() {
-            if root_group != node_group {
-                self.boot
-                    .client
-                    .select_proxy(&root_group, &node_group)
-                    .await?;
-            }
+        // 订阅刷新和自动模式切换可能使旧 Selector 绑定失效。
+        let proxies = self.boot.client.proxies().await?.proxies;
+        let root = choose_root_group(&proxies).context("未找到可切换的根 Selector")?;
+        let plan = crate::mihomo::selection::plan(&proxies, &root, &node.name)?;
+        for (group, member) in plan {
+            self.boot
+                .client
+                .select_proxy(&group, &member)
+                .await
+                .map_err(|error| anyhow::anyhow!("切换 {group} -> {member} 失败：{error:#}"))?;
         }
         self.runtime.active_node = node.name.clone();
         self.ui.status = "节点已切换".into();
@@ -1040,12 +1035,15 @@ impl App {
             Page::Proxies => self.rows.len().saturating_sub(1),
             Page::Rules => self.rules_cursor_len().saturating_sub(1),
         };
-        self.ui.cursor = if delta.is_negative() {
-            self.ui.cursor.saturating_sub((-delta) as usize)
-        } else {
-            self.ui.cursor.saturating_add(delta as usize)
-        }
-        .min(max);
+        self.ui.cursor =
+            if self.ui.page == Page::Rules && delta.is_negative() && self.ui.cursor == 0 {
+                max
+            } else if delta.is_negative() {
+                self.ui.cursor.saturating_sub((-delta) as usize)
+            } else {
+                self.ui.cursor.saturating_add(delta as usize)
+            }
+            .min(max);
         self.fix_node_col();
         self.keep_cursor_visible();
     }
@@ -1571,7 +1569,7 @@ fn choose_root_group(proxies: &std::collections::HashMap<String, ProxyItem>) -> 
         .find(|name| {
             proxies
                 .get(**name)
-                .map(|item| !item.all.is_empty())
+                .map(|item| item.kind == "Selector" && !item.all.is_empty())
                 .unwrap_or(false)
         })
         .map(|name| (*name).to_string())
@@ -1847,6 +1845,36 @@ mod tests {
             }],
             ..ProviderItem::default()
         }
+    }
+
+    #[test]
+    fn rules_up_from_first_wraps_to_last_in_groups_and_details() {
+        use crate::config::rules_config::RuleGroup;
+        let mut app = app();
+        app.ui.page = super::Page::Rules;
+        app.rules.groups = (0..30)
+            .map(|i| RuleGroup {
+                name: format!("group-{i}"),
+                target: "DIRECT".into(),
+                active: true,
+                expanded: false,
+                path: PathBuf::new(),
+                rules: vec!["DOMAIN,example.org".into(); 50],
+            })
+            .collect();
+        app.move_cursor(-1);
+        assert_eq!(app.ui.cursor, 29);
+        assert!(app.ui.scroll > 0);
+        app.rules.detail_group = Some(0);
+        app.ui.cursor = 0;
+        app.ui.scroll = 0;
+        app.move_cursor(-1);
+        assert_eq!(app.ui.cursor, 49);
+        assert!(app.ui.scroll > 0);
+        app.rules.groups[0].rules.clear();
+        app.ui.cursor = 0;
+        app.move_cursor(-1);
+        assert_eq!(app.ui.cursor, 0);
     }
 
     #[test]

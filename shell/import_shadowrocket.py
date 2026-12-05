@@ -72,11 +72,18 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--proxy-group", default="节点选择")
     parser.add_argument("--tui-rules-dir", type=Path, help="导出 TUI 分组文件；应指向工作目录下的 rules/")
+    parser.add_argument("--four-groups", action="store_true", help="以 126.net 为边界整理为 base/my 四组")
     args = parser.parse_args()
+    if args.four_groups and not args.tui_rules_dir:
+        parser.error("--four-groups 需要同时指定 --tui-rules-dir")
     result = export_rules(args.database, args.proxy_group)
     rule_count = len(result["rules"])
     if args.tui_rules_dir:
-        grouped = group_for_tui(result["rules"])
+        if args.four_groups:
+            from shadowrocket_groups import four_groups
+            grouped = four_groups(result["rules"])
+        else:
+            grouped = group_for_tui(result["rules"])
         args.tui_rules_dir.mkdir(parents=True, exist_ok=True)
         for name, contents in grouped.pop("files").items():
             with (args.tui_rules_dir / name).open("w", encoding="utf-8") as stream:

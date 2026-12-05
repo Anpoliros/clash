@@ -38,6 +38,24 @@ class ShadowrocketImportTest(unittest.TestCase):
         self.assertEqual(restored, original)
         self.assertEqual(len(grouped["rule-providers"]), 3)
 
+    def test_four_groups_keep_specific_direct_exceptions(self):
+        from shadowrocket_groups import four_groups
+        result = four_groups([
+            "IP-CIDR,192.0.2.7/32,节点选择,no-resolve",
+            "IP-CIDR,192.0.2.0/24,DIRECT",
+            "DOMAIN-SUFFIX,126.net,DIRECT",
+            "DOMAIN-SUFFIX,akadns.net,DIRECT",
+            "DOMAIN-KEYWORD,aka,节点选择",
+            "GEOIP,CN,DIRECT",
+            "MATCH,节点选择",
+        ])
+        self.assertEqual(list(result['rule-providers']), ['my-proxy', 'my-direct', 'base-proxy', 'base-direct'])
+        self.assertIn('IP-CIDR,192.0.2.7/32,no-resolve', result['files']['my-proxy.yaml']['payload'])
+        self.assertEqual(result['files']['base-proxy.yaml']['payload'], [
+            'AND,((DOMAIN-KEYWORD,aka),(NOT,((DOMAIN-SUFFIX,akadns.net))))'
+        ])
+        self.assertEqual(result['rules'][-1], 'MATCH,节点选择')
+
     def test_priority_mapping_and_unsupported_rules(self):
         with tempfile.TemporaryDirectory(dir=TEST_DIR) as workspace:
             database = Path(workspace) / "config.db"

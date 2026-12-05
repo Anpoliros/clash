@@ -189,3 +189,9 @@ macOS 会保存 HTTP/HTTPS/SOCKS、PAC 和自动发现状态；代理绕过列�
 验证系统代理使用 `shell/tests/test_system_proxy.py` 的隔离执行器；实际桌面设置
 仅做状态读取，不在回归测试中开关。Rules 滚动回归使用 ratatui TestBackend
 验证焦点实际出现在列表内容区，包括展开预览和缩放窗口。
+
+四组导出可加 `--four-groups`，以 `DOMAIN-SUFFIX,126.net` 为基础规则起点，
+此前为个人规则。分组为 `my-proxy`、`my-direct`、`base-proxy`、`base-direct`，
+按此顺序匹配。个人窄网段代理优先于较宽的个人直连网段；基础代理规则中显式
+重叠的早期直连域名会转为 NOT 排除条件，继续交给 `base-direct` 处理。
+末尾 `MATCH` 保持独立。生成的个人规则文件不提交。

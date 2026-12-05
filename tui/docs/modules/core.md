@@ -59,11 +59,13 @@ TUI 不负责启动或停止 mihomo。Rules 保存只做配置热加载，不触
 - `Log` 写入最多 1000 行日志缓冲。
 - `DelayResult` 回填节点延迟。
 
-节点切换由 `select_node` 完成。它优先选择真实节点组，再在根选择组上选择真实节点组，避免用户选中节点后仍被自动选择策略覆盖。需要回到 clash/mihomo 自动选择时，Proxies 页顶部的 `Auto Select` 行会把根选择组切回自动组。
+节点切换由 `select_node` 完成。每次操作从 API 读取最新代理图，通过 `mihomo/selection.rs` 查找根 Selector 到目标节点的有效手动路径，并从叶子向根依次切换。旧组绑定和不包含目标节点的组不会用于发送切换请求；自动选择组不作为手动路径中间节点。需要回到 clash/mihomo 自动选择时，Proxies 页顶部的 `Auto Select` 行会把根选择组切回自动组。
 
 Proxies 页水平键按当前行决定动作：Provider 行用 `h/l` 收起或展开；节点行用 `h/l` 在列间移动，当光标已在最左侧节点列时再次按 `h` 会收起所属 Provider 并把光标放回 Provider 行。连续两次输入 `h` 或左方向键会收起全部 Provider，中间出现其他键盘或鼠标输入时重新计数。真实 Provider 如果携带 mihomo 的订阅信息，标题行会以 `remain <余额> expire <日期>` 显示；缺少信息时对应字段显示 `-`。
 
 Rules 页的绘制与滚动共用 `ui/layout.rs` 的布局，Groups 列表将展开的预览行计入滚动范围，分组详情按实际列表内容高度滚动。
+
+Rules 分组列表和分组详情的第一项按 `Up/k` 会转到末项，空列表保持原位。
 
 Rules 首页用 `h/l` 收起或展开分组预览，预览只读；`Enter` 进入分组详情，`Space` 启停分组，`J/K` 调整分组优先级。分组详情页用 `Enter/e` 编辑当前规则，`a` 添加，`x` 删除，`J/K` 调整规则顺序，`q/h/Esc` 返回首页。Rules 编辑态支持 `Left/Right`、`Home/End`、`Backspace` 和 `Delete`，光标以反色字符显示。
 
