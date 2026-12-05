@@ -114,6 +114,7 @@ pub struct MihomoState {
     pub root_group: Option<String>,
     pub node_group: Option<String>,
     pub auto_group: Option<String>,
+    pub auto_active: bool,
     pub providers: Vec<ProviderView>,
 }
 
@@ -301,7 +302,7 @@ impl App {
         }
 
         let is_proxy_left =
-            self.ui.page == Page::Proxies && matches!(key.code, KeyCode::Left | KeyCode::Char('h'));
+            self.ui.page == Page::Proxies && matches!(key.code, KeyCode::Left | KeyCode::Char('j'));
         if !is_proxy_left {
             self.ui.proxy_left_armed = false;
         }
@@ -319,9 +320,9 @@ impl App {
             KeyCode::Char('3') => self.ui.page = Page::Rules,
             KeyCode::Tab => self.next_page(),
             KeyCode::BackTab => self.prev_page(),
-            KeyCode::Up | KeyCode::Char('k') => self.move_cursor(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.move_cursor(1),
-            KeyCode::Left | KeyCode::Char('h') => {
+            KeyCode::Up | KeyCode::Char('i') => self.move_cursor(-1),
+            KeyCode::Down | KeyCode::Char('k') => self.move_cursor(1),
+            KeyCode::Left | KeyCode::Char('j') => {
                 if is_proxy_left && self.ui.proxy_left_armed {
                     self.collapse_all_providers();
                     self.ui.proxy_left_armed = false;
@@ -522,6 +523,21 @@ impl App {
                 .await
                 .map_err(|error| anyhow::anyhow!("切换 {group} -> {member} 失败：{error:#}"))?;
         }
+        let confirmed = self.boot.client.proxies().await?.proxies;
+        let mut current = root.clone();
+        let mut seen = std::collections::HashSet::new();
+        while seen.insert(current.clone()) {
+            let Some(next) = confirmed.get(&current).and_then(|group| group.now.clone()) else {
+                break;
+            };
+            current = next;
+        }
+        anyhow::ensure!(
+            current == node.name,
+            "节点切换未生效：期望 {}，实际 {}",
+            node.name,
+            current
+        );
         self.runtime.active_node = node.name.clone();
         self.ui.status = "节点已切换".into();
         self.refresh().await;
@@ -664,7 +680,7 @@ impl App {
         let Some(group_idx) = self.filtered_group_indices().get(self.ui.cursor).copied() else {
             return;
         };
-        let value = self.rules.groups[group_idx].target.clone();
+        let value = self.rules.groups[group_idx].priority.to_string();
         self.start_rule_input(RuleInput::EditTarget(group_idx), &value);
     }
 
@@ -688,7 +704,7 @@ impl App {
         self.ui.cursor = self.filtered_rule_indices(group_idx).len();
         self.keep_cursor_visible();
         self.start_rule_input(RuleInput::AddRule(group_idx), "");
-        self.ui.status = "输入规则，例如 DOMAIN-SUFFIX,google.com".into();
+        self.ui.status = "输入规则，例如 google.com DOMAIN_SUFFIX PROXY".into();
     }
 
     async fn toggle_selected_rule_group(&mut self) -> Result<()> {
@@ -761,15 +777,20 @@ impl App {
         let Some(group_idx) = self.filtered_group_indices().get(self.ui.cursor).copied() else {
             return Ok(());
         };
-        let next = move_index(group_idx, delta, self.rules.groups.len());
-        self.rules.groups.swap(group_idx, next);
+        let group = &mut self.rules.groups[group_idx];
+        group.priority = if delta < 0 {
+            group.priority.saturating_add(1)
+        } else {
+            group.priority.saturating_sub(1)
+        };
+        let name = group.name.clone();
+        self.save_rules_and_reload().await?;
         self.ui.cursor = self
             .filtered_group_indices()
             .iter()
-            .position(|item| *item == next)
-            .unwrap_or(self.ui.cursor);
-        self.save_rules_and_reload().await?;
-        self.ui.status = "分组顺序已更新并热加载".into();
+            .position(|idx| self.rules.groups[*idx].name == name)
+            .unwrap_or(0);
+        self.ui.status = "priority 已更新并热加载".into();
         Ok(())
     }
 
@@ -783,7 +804,16 @@ impl App {
             }
             KeyCode::Enter => {
                 if let Err(err) = self.commit_rule_input().await {
-                    self.ui.status = format!("操作失败：{err}");
+                    let path = std::env::var_os("CLASH_ERROR_LOG")
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(|| self.boot.work_dir.join("logs/errors.jsonl"));
+                    let message = format!("{err:#}");
+                    if let Err(write_error) = crate::errors::append(&path, "tui action", &message) {
+                        self.ui.status =
+                            format!("操作失败：{message}；写错误历史失败：{write_error}");
+                    } else {
+                        self.ui.status = format!("操作失败：{message}（clash log --error）");
+                    }
                 }
             }
             KeyCode::Backspace => {
@@ -861,25 +891,26 @@ impl App {
                     return Err(anyhow::anyhow!("分组已存在"));
                 }
                 if let Some(group) = self.rules.groups.get_mut(idx) {
+                    rules_config::backup_rule_file(group)?;
                     group.name = value.clone();
                     group.path = self
                         .boot
                         .work_dir
                         .join("rules")
-                        .join(format!("{value}.yaml"));
+                        .join(format!("{value}.rules"));
                 }
                 self.save_rules_and_reload().await?;
                 self.ui.status = format!("分组已改名为 {value}");
             }
             RuleInput::EditTarget(idx) => {
                 if value.is_empty() {
-                    return Err(anyhow::anyhow!("目标策略不能为空"));
+                    return Err(anyhow::anyhow!("priority 不能为空"));
                 }
                 if let Some(group) = self.rules.groups.get_mut(idx) {
-                    group.target = value.clone();
+                    group.priority = value.parse().context("priority 必须为非负整数")?;
                 }
                 self.save_rules_and_reload().await?;
-                self.ui.status = format!("目标策略已改为 {value}");
+                self.ui.status = format!("priority 已改为 {value}");
             }
             RuleInput::AddRule(group_idx) => {
                 if value.is_empty() {
@@ -930,6 +961,7 @@ impl App {
             .client
             .reload_config(&self.boot.source_config.to_string_lossy())
             .await?;
+        rules_config::sort(&mut self.rules.groups);
         self.refresh().await;
         Ok(())
     }
@@ -943,20 +975,13 @@ impl App {
         self.mihomo.root_group = root_group.clone();
         self.mihomo.node_group = node_group.clone();
         self.mihomo.auto_group = auto_group;
-        let root_now = root_group
-            .as_ref()
-            .and_then(|name| proxies.proxies.get(name))
-            .and_then(|item| item.now.clone());
-        self.runtime.active_node = match (root_now, node_group.as_deref()) {
-            (Some(root_now), Some(node_group)) if root_now != node_group => root_now,
-            (_, Some(node_group)) => proxies
-                .proxies
-                .get(node_group)
-                .and_then(|item| item.now.clone())
-                .unwrap_or_else(|| "-".into()),
-            (Some(root_now), None) => root_now,
-            _ => "-".into(),
-        };
+        let (active_node, auto_active) = resolve_selection(
+            &proxies.proxies,
+            root_group.as_deref(),
+            self.mihomo.auto_group.as_deref(),
+        );
+        self.runtime.active_node = active_node;
+        self.mihomo.auto_active = auto_active;
 
         let providers = match self.boot.client.providers().await {
             Ok(resp) if !resp.providers.is_empty() => build_from_real_providers(
@@ -1532,7 +1557,15 @@ impl App {
 
     fn handle_action_result(&mut self, result: Result<()>) {
         if let Err(err) = result {
-            self.ui.status = format!("操作失败：{err}");
+            let path = std::env::var_os("CLASH_ERROR_LOG")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| self.boot.work_dir.join("logs/errors.jsonl"));
+            let message = format!("{err:#}");
+            if let Err(write_error) = crate::errors::append(&path, "tui action", &message) {
+                self.ui.status = format!("操作失败：{message}；写错误历史失败：{write_error}");
+            } else {
+                self.ui.status = format!("操作失败：{message}（clash log --error）");
+            }
         }
     }
 
@@ -1560,6 +1593,30 @@ impl App {
             item.delay = delay;
         }
     }
+}
+
+// 沿 now 追踪到底层节点；订阅节点可能不作为顶层 /proxies 条目返回。
+fn resolve_selection(
+    proxies: &HashMap<String, ProxyItem>,
+    root: Option<&str>,
+    auto: Option<&str>,
+) -> (String, bool) {
+    let Some(root) = root else {
+        return ("-".into(), false);
+    };
+    let mut current = root.to_string();
+    let mut seen = std::collections::HashSet::new();
+    let mut auto_active = false;
+    while seen.insert(current.clone()) {
+        if Some(current.as_str()) == auto {
+            auto_active = true;
+        }
+        let Some(next) = proxies.get(&current).and_then(|item| item.now.clone()) else {
+            return (current, auto_active);
+        };
+        current = next;
+    }
+    ("-".into(), false)
 }
 
 // #----数据转换----
@@ -1643,6 +1700,7 @@ fn build_from_real_providers(
 
     let list: Vec<_> = ordered
         .into_iter()
+        .filter(|(_, provider)| provider.vehicle_type != "Compatible")
         .map(|(fallback_name, provider)| {
             let (remaining, expire) = subscription_view(provider.subscription_info.as_ref());
             ProviderView {
@@ -1657,6 +1715,7 @@ fn build_from_real_providers(
                 nodes: provider
                     .proxies
                     .into_iter()
+                    .filter(|proxy| proxy.all.is_empty() && !is_builtin_proxy(&proxy.name))
                     .map(|proxy| node_from_proxy(proxy, active))
                     .collect(),
             }
@@ -1847,6 +1906,29 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn ikjl_navigation_moves_in_requested_directions() {
+        let mut app = app();
+        app.mihomo.providers = vec![provider_view("first"), provider_view("second")];
+        app.rebuild_rows();
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE))
+            .await
+            .unwrap();
+        assert_eq!(app.ui.cursor, 1);
+        app.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE))
+            .await
+            .unwrap();
+        assert_eq!(app.ui.cursor, 0);
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE))
+            .await
+            .unwrap();
+        assert!(!app.mihomo.providers[0].expanded);
+        app.handle_key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE))
+            .await
+            .unwrap();
+        assert!(app.mihomo.providers[0].expanded);
+    }
+
     #[test]
     fn rules_up_from_first_wraps_to_last_in_groups_and_details() {
         use crate::config::rules_config::RuleGroup;
@@ -1856,6 +1938,7 @@ mod tests {
             .map(|i| RuleGroup {
                 name: format!("group-{i}"),
                 target: "DIRECT".into(),
+                priority: 0,
                 active: true,
                 expanded: false,
                 path: PathBuf::new(),
@@ -1887,6 +1970,7 @@ mod tests {
             .map(|index| RuleGroup {
                 name: format!("test-group-{index:02}"),
                 target: "DIRECT".into(),
+                priority: 0,
                 active: true,
                 expanded: index % 2 == 0,
                 path: PathBuf::new(),
@@ -1928,6 +2012,7 @@ mod tests {
         app.rules.groups = vec![RuleGroup {
             name: "detail".into(),
             target: "DIRECT".into(),
+            priority: 0,
             active: true,
             expanded: false,
             path: PathBuf::new(),
@@ -1990,6 +2075,59 @@ mod tests {
                 active: false,
             }],
         }
+    }
+
+    #[test]
+    fn resolves_manual_and_auto_paths_to_provider_nodes_missing_from_top_level() {
+        let mut proxies = HashMap::from([
+            (
+                "root".into(),
+                ProxyItem {
+                    now: Some("manual".into()),
+                    ..ProxyItem::default()
+                },
+            ),
+            (
+                "manual".into(),
+                ProxyItem {
+                    now: Some("日本02".into()),
+                    ..ProxyItem::default()
+                },
+            ),
+            (
+                "auto".into(),
+                ProxyItem {
+                    now: Some("香港01".into()),
+                    ..ProxyItem::default()
+                },
+            ),
+        ]);
+        assert_eq!(
+            super::resolve_selection(&proxies, Some("root"), Some("auto")),
+            ("日本02".into(), false)
+        );
+        proxies.get_mut("root").unwrap().now = Some("auto".into());
+        assert_eq!(
+            super::resolve_selection(&proxies, Some("root"), Some("auto")),
+            ("香港01".into(), true)
+        );
+    }
+
+    #[test]
+    fn compatible_virtual_providers_are_not_airports() {
+        let mut compatible = provider("default");
+        compatible.vehicle_type = "Compatible".into();
+        let views = build_from_real_providers(
+            HashMap::from([
+                ("default".into(), compatible),
+                ("airport".into(), provider("airport")),
+            ]),
+            &[],
+            "airport-node",
+        );
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].name, "airport");
+        assert!(views[0].nodes[0].active);
     }
 
     #[test]

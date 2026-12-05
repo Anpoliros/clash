@@ -2,6 +2,7 @@
 
 mod app;
 mod config;
+mod errors;
 mod events;
 mod mihomo;
 mod runtime;
@@ -13,7 +14,14 @@ use anyhow::{bail, Context, Result};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let compile_only = env::args().any(|arg| arg == "--compile-rules");
     let work_dir = parse_work_dir()?;
+    if compile_only {
+        let source = work_dir.join("config.yaml");
+        let rules = config::rules_config::load(&source, &work_dir)?;
+        config::rules_config::save(&source, &work_dir, &rules, true)?;
+        return Ok(());
+    }
     let boot = runtime::bootstrap::bootstrap(work_dir).await?;
     app::run(boot).await
 }
@@ -23,6 +31,7 @@ fn parse_work_dir() -> Result<PathBuf> {
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--compile-rules" => continue,
             "-d" | "--dir" => {
                 let dir = args.next().context("-d/--dir 需要指定 mihomo 工作目录")?;
                 return Ok(PathBuf::from(dir)

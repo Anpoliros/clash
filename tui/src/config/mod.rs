@@ -2,4 +2,5 @@
 
 pub mod app_config;
 pub mod rules_config;
+pub mod rules_text;
 pub mod runtime_config;

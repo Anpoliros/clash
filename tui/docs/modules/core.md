@@ -32,13 +32,9 @@
 
 TUI 偏好配置保存在工作目录下的 `tui/config/ui.yaml`。
 
-Rules 管理由 `rules_config.rs` 负责。它只接管 `type: file` 且 `path` 指向 `rules/` 或 `./rules/` 的本地 rule-provider：
+Rules 以工作目录 `rules/*.rules` 为源。每行 `地址 类型 DIRECT/PROXY`，逗号或任意空白分隔；`DOMAIN_SUFFIX` 转换为内核类型。分组文件头 `# priority: n`：非负整数，数值降序，0 最低，同值按名字升序。缺失时校验后注入 0。文件内严格按行序匹配。
 
-- 规则文件保存在 mihomo 工作目录的 `rules/*.yaml`。
-- 文件格式固定为 `payload:` 下的 `classical/yaml` 规则字符串。
-- 分组是否生效和优先级由主配置 `rules:` 中的 `RULE-SET,分组,目标策略` 顺序决定。
-- 每次 TUI 运行期间首次保存 Rules 前会备份一次用户 `config.yaml`；删除分组时会把对应规则文件改名为 `.bak.<timestamp>`。
-- 保存后通过 `PUT /configs?force=true` 热加载工作目录中的 `config.yaml`，不停止或重启 mihomo。
+TUI 分组页显示 priority，`e` 编辑，`J/K` 降低/提高。详情编辑每条规则，支持混合 DIRECT/PROXY；启停通过 `# enabled: true/false` 持久化。保存先翻译并调用内核 -t 校验，再备份和原子替换主配置；末尾固定 MATCH 到代理出口，无组或全部禁用也保留代理兜底。启动前通过 `clash-tui --compile-rules -d <dir>` 编译文本文件，不启动内核。TUI 普通查看不热加载。
 
 ### `mihomo/`
 
@@ -61,13 +57,13 @@ TUI 不负责启动或停止 mihomo。Rules 保存只做配置热加载，不触
 
 节点切换由 `select_node` 完成。每次操作从 API 读取最新代理图，通过 `mihomo/selection.rs` 查找根 Selector 到目标节点的有效手动路径，并从叶子向根依次切换。旧组绑定和不包含目标节点的组不会用于发送切换请求；自动选择组不作为手动路径中间节点。需要回到 clash/mihomo 自动选择时，Proxies 页顶部的 `Auto Select` 行会把根选择组切回自动组。
 
-Proxies 页水平键按当前行决定动作：Provider 行用 `h/l` 收起或展开；节点行用 `h/l` 在列间移动，当光标已在最左侧节点列时再次按 `h` 会收起所属 Provider 并把光标放回 Provider 行。连续两次输入 `h` 或左方向键会收起全部 Provider，中间出现其他键盘或鼠标输入时重新计数。真实 Provider 如果携带 mihomo 的订阅信息，标题行会以 `remain <余额> expire <日期>` 显示；缺少信息时对应字段显示 `-`。
+Proxies 页水平键按当前行决定动作：Provider 行用 `j/l` 收起或展开；节点行用 `j/l` 在列间移动，当光标已在最左侧节点列时再次按 `j` 会收起所属 Provider 并把光标放回 Provider 行。连续两次输入 `j` 或左方向键会收起全部 Provider，中间出现其他键盘或鼠标输入时重新计数。真实 Provider 如果携带 mihomo 的订阅信息，标题行会以 `remain <余额> expire <日期>` 显示；缺少信息时对应字段显示 `-`。
 
 Rules 页的绘制与滚动共用 `ui/layout.rs` 的布局，Groups 列表将展开的预览行计入滚动范围，分组详情按实际列表内容高度滚动。
 
-Rules 分组列表和分组详情的第一项按 `Up/k` 会转到末项，空列表保持原位。
+Rules 分组列表和分组详情的第一项按 `Up/i` 会转到末项，空列表保持原位。
 
-Rules 首页用 `h/l` 收起或展开分组预览，预览只读；`Enter` 进入分组详情，`Space` 启停分组，`J/K` 调整分组优先级。分组详情页用 `Enter/e` 编辑当前规则，`a` 添加，`x` 删除，`J/K` 调整规则顺序，`q/h/Esc` 返回首页。Rules 编辑态支持 `Left/Right`、`Home/End`、`Backspace` 和 `Delete`，光标以反色字符显示。
+Rules 首页用 `j/l` 收起或展开分组预览，预览只读；`Enter` 进入分组详情，`Space` 启停分组，`J/K` 调整分组优先级。分组详情页用 `Enter/e` 编辑当前规则，`a` 添加，`x` 删除，`J/K` 调整规则顺序，`q/j/Esc` 返回首页。Rules 编辑态支持 `Left/Right`、`Home/End`、`Backspace` 和 `Delete`，光标以反色字符显示。
 
 ### `ui/`
 
@@ -122,3 +118,12 @@ cargo run -- -d /home/anpoliros/clash
 - `docs/architecture/overview.md`
 - `docs/workflows/development.md`
 - `docs/MAP.md`
+
+导航为上 i、下 k、左 j、右 l；方向键保留。操作错误写入 logs/errors.jsonl，使用 clash log --error 读取；节点切换在提交后读取实际选择链确认生效。
+
+<!-- 修改时间：2026-12-06 01:15:00 +08:00 -->
+
+Provider API 中 `vehicleType: Compatible` 是内核生成的策略组集合，不作为机场展示。
+实际节点沿根组的 `now` 链递归解析，订阅节点即使不在顶层 `/proxies` 映射中也能
+识别和高亮。自动模式单独记录选择链是否经过自动组：启用为绿色 `[Auto ON]`，
+未启用为普通文字 `[Auto OFF]`；黄色背景始终表示键盘焦点。

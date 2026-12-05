@@ -13,7 +13,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-CLASH_DIR="${CLASH_DIR:-$PROJECT_DIR/mihomo}"
+CLASH_DIR="${CLASH_DIR:-$PROJECT_DIR/.runtime}"
 # macOS 使用独立内核文件名，保留 Linux 安装和 CLASH_BIN 覆盖方式。
 case "$(uname -s):$(uname -m)" in
     Darwin:arm64) DEFAULT_CLASH_BIN="mihomo-darwin-arm64" ;;
@@ -23,11 +23,12 @@ esac
 CLASH_BIN="${CLASH_BIN:-$CLASH_DIR/$DEFAULT_CLASH_BIN}"
 CONFIG_FILE="${CLASH_CONFIG:-$CLASH_DIR/config.yaml}"
 PID_FILE="${CLASH_PID:-$CLASH_DIR/mihomo.pid}"
-LOGS_DIR="${CLASH_LOGS_DIR:-$PROJECT_DIR/logs}"
+LOGS_DIR="${CLASH_LOGS_DIR:-$CLASH_DIR/logs}"
 LOG_FILE="${CLASH_LOG:-$LOGS_DIR/mihomo/current.log}"
 TUI_DIR="${CLASH_TUI_DIR:-$PROJECT_DIR/tui}"
-TUI_BIN_DIR="${CLASH_TUI_BIN_DIR:-$PROJECT_DIR/bin}"
+TUI_BIN_DIR="${CLASH_TUI_BIN_DIR:-$CLASH_DIR/bin}"
 TUI_BIN="$TUI_BIN_DIR/clash-tui"
+export CLASH_ERROR_LOG="$LOGS_DIR/errors.jsonl"
 CONFIG_TOOL="$SCRIPT_DIR/config.py"
 ARCHIVE_TOOL="$SCRIPT_DIR/archive.py"
 CACHE_TOOL="$SCRIPT_DIR/provider_cache.py"
@@ -35,6 +36,7 @@ SYSTEM_PROXY_TOOL="$SCRIPT_DIR/system_proxy.py"
 PYTHON_BIN="${CLASH_PYTHON:-python3}"
 STATE_LOCK_DIR="$CLASH_DIR/.clash.lock"
 DEFAULT_PROXY_PORT=7890
+source "$SCRIPT_DIR/modes.sh"
 
 return_or_exit() {
     local code="${1:-0}"
@@ -322,7 +324,7 @@ proxy_env_signature() {
     else
         state="stopped"
     fi
-    printf '%s|%s|%s' "$config_stamp" "$pid" "$state"
+    printf '%s|%s|%s|%s' "$config_stamp" "$pid" "$state" "$(cat "$LOGS_DIR/mode" 2>/dev/null)"
 }
 
 _clash_auto_env() {
@@ -351,7 +353,7 @@ register_proxy_env_hook() {
 }
 
 sync_env() {
-    if is_running && [ "$(running_mode)" = "normal" ]; then
+    if is_running && [ "$(running_mode)" = "normal" ] && [ "$(cat "$LOGS_DIR/mode" 2>/dev/null)" != sys ]; then
         export_proxy_env
         quiet || info "proxy env enabled: $http_proxy"
     else
@@ -370,6 +372,12 @@ sync_env_if_changed() {
     sync_env
 }
 
+# 启动前从文本源生成配置，包含零规则时的 MATCH 代理兜底。
+compile_text_rules() {
+    [ -x "$TUI_BIN" ] || { die "需要构建 clash tui --build，以编译 .rules"; return 1; }
+    "$TUI_BIN" --compile-rules -d "$CLASH_DIR"
+}
+
 start_normal() {
     [ -x "$CLASH_BIN" ] || die "mihomo 二进制不可执行：$CLASH_BIN"
     if is_running; then
@@ -379,6 +387,7 @@ start_normal() {
         return 0
     fi
 
+    compile_text_rules || return 1
     set_tun_enabled false || return 1
     prepare_log_user || die "无法写入日志：$LOG_FILE"
     nohup "$CLASH_BIN" -d "$CLASH_DIR" > "$LOG_FILE" 2>&1 &
@@ -396,6 +405,7 @@ start_tun() {
         return 0
     fi
 
+    compile_text_rules || return 1
     set_tun_enabled true || return 1
     prepare_log_user || die "无法创建运行日志：$LOGS_DIR/mihomo"
     info "[sudo] TUN 模式需要权限，正在验证..."
@@ -459,6 +469,10 @@ EOF
 }
 
 show_log() {
+    if [ "${1:-}" = --error ]; then
+        if [ -f "$LOGS_DIR/errors.jsonl" ]; then cat "$LOGS_DIR/errors.jsonl"; else info "暂无错误历史"; fi
+        return 0
+    fi
     if [ ! -f "$LOG_FILE" ]; then
         info "日志不存在：$LOG_FILE"
         return 0
@@ -474,21 +488,21 @@ show_log() {
 usage_config() {
     cat <<'EOF'
 用法：
-  clash config add 名称 (-u 订阅链接 | -f 本地文件) [-p 托管路径] [-g 策略组]
-  clash config ls
-  clash config rm 名称
-  clash config set-url 名称 -u 新订阅链接
-  clash config cache-update [名称 ...]
-  clash config cache-clean
+  clash providers add 名称 (-u 订阅链接 | -f 本地文件) [-p 托管路径] [-g 策略组]
+  clash providers ls
+  clash providers rm 名称
+  clash providers set-url 名称 -u 新订阅链接
+  clash providers cache-update [名称 ...]
+  clash providers cache-clean
 
 示例：
-  clash config add airport -u https://example.com/sub.yaml
-  clash config add local -f ~/Downloads/local.yaml
-  clash config add local -f ~/Downloads/local.yaml -p ./providers/custom.yaml
-  clash config rm airport
-  clash config set-url airport -u https://example.com/new-sub.yaml
-  clash config cache-update
-  clash config cache-clean
+  clash providers add airport -u https://example.com/sub.yaml
+  clash providers add local -f ~/Downloads/local.yaml
+  clash providers add local -f ~/Downloads/local.yaml -p ./providers/custom.yaml
+  clash providers rm airport
+  clash providers set-url airport -u https://example.com/new-sub.yaml
+  clash providers cache-update
+  clash providers cache-clean
 EOF
 }
 
@@ -546,7 +560,7 @@ config_cache_clean() {
     cache_tool clean
 }
 
-config_cmd() {
+providers_cmd() {
     local sub="${1:-}"
     shift || true
     case "$sub" in
@@ -640,36 +654,13 @@ tui_cmd() {
 # #----系统代理----
 system_proxy_cmd() {
     require_config_tool || return 1
+    if [ "${1:-}" = off ] && [ ! -f "$LOGS_DIR/system-proxy/state.json" ]; then return 0; fi
     "$PYTHON_BIN" "$SYSTEM_PROXY_TOOL" --config "$CONFIG_FILE" \
         --state "$LOGS_DIR/system-proxy/state.json" "$@"
 }
 
-# #----帮助----
-usage() {
-    cat <<'EOF'
-用法：
-  clash                 显示简要状态
-  clash status          显示详细状态
-  clash on              普通模式启动 mihomo，并导出代理环境变量
-  clash tun             TUN 模式启动 mihomo，会先进行 sudo 验证
-  clash off             停止 mihomo，并清理代理环境变量
-  clash env             根据 mihomo 状态同步当前 shell 的代理环境变量
-  clash sys [on|off|status]  设置、恢复或查询系统代理（不启停内核）
-  clash sys on --service Wi-Fi  macOS 只设置指定网络服务
-  clash log             使用 less +F 跟随最近一次运行日志
-  clash tui             运行、构建或开发终端界面
-  clash config add      添加订阅 Provider 到 config.yaml
-  clash config ls       列出订阅 Provider、余额和到期日期
-  clash config rm       从 config.yaml 移除订阅 Provider
-  clash config set-url  修改 HTTP Provider 的订阅链接
-  clash config cache-update  主动更新 HTTP Provider 缓存
-  clash config cache-clean   将可清理缓存安全归档到 logs
-
-更多帮助：
-  clash tui -h
-  clash config -h
-EOF
-}
+# #----帮助与同步----
+source "$SCRIPT_DIR/help.sh"
 
 # #----主入口----
 main() {
@@ -678,23 +669,39 @@ main() {
         shift
     fi
 
+    case "${1:-}" in
+        -h|--help)
+            case "$cmd" in on|shell|sys|tun|off|status|log|sync) command_help "$cmd"; return 0 ;; esac ;;
+    esac
     case "$cmd" in
         "") short_status ;;
-        on) with_state_lock start_normal ;;
-        tun) with_state_lock start_tun ;;
-        off) with_state_lock stop_clash ;;
-        env)
-            sync_env
-            register_proxy_env_hook
-            ;;
+        on)
+            case "${CLASH_DEFAULT_MODE:-shell}" in
+                shell|sys|tun) with_state_lock switch_mode "${CLASH_DEFAULT_MODE:-shell}" ;;
+                *) die "CLASH_DEFAULT_MODE 必须为 shell/sys/tun"; return 1 ;;
+            esac ;;
+        shell) with_state_lock switch_mode shell ;;
+        tun) with_state_lock switch_mode tun ;;
+        off) system_proxy_cmd off && with_state_lock stop_clash ;;
+        sync) sync_cmd "$@" ;;
         status) status_detail ;;
-        log) show_log ;;
-        sys) with_state_lock system_proxy_cmd "$@" ;;
+        log) show_log "$@" ;;
+        sys)
+            case "${1:-}" in
+                ""|--service) with_state_lock switch_mode sys "$@" ;;
+                *) command_help sys; return 1 ;;
+            esac ;;
+
         tui) tui_cmd "$@" ;;
-        config) with_state_lock config_cmd "$@" ;;
+        providers) with_state_lock providers_cmd "$@" ;;
         help|-h|--help) usage ;;
         *) usage; return 1 ;;
     esac
 }
 
 main "$@"
+CLASH_EXIT_CODE=$?
+if [ "$CLASH_EXIT_CODE" -ne 0 ]; then
+    "$PYTHON_BIN" "$SCRIPT_DIR/error_history.py" "$CLASH_ERROR_LOG" "${1:-status}" "$CLASH_EXIT_CODE" || true
+fi
+return "$CLASH_EXIT_CODE" 2>/dev/null || exit "$CLASH_EXIT_CODE"

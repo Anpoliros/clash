@@ -15,7 +15,7 @@ FUNCTION_BLOCK="$BLOCK_START
 clash() {
     source \"$CLASH_ENTRY\" \"\$@\"
 }
-CLASH_QUIET=1 clash env
+CLASH_QUIET=1 clash sync env
 unset CLASH_QUIET
 $BLOCK_END"
 

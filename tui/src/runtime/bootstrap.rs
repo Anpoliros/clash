@@ -28,6 +28,8 @@ pub async fn bootstrap(work_dir: PathBuf) -> Result<BootContext> {
     let source_config = find_config(&work_dir)?;
     let app_config = app_config::load(&work_dir)?;
     let runtime_config = runtime_config::prepare(&source_config)?;
+    crate::config::rules_config::load(&source_config, &work_dir)
+        .context("加载 .rules 失败，未启动界面或修改运行规则")?;
     let process = MihomoProcess::new(work_dir.clone());
     let client = MihomoClient::new(
         runtime_config.controller.clone(),

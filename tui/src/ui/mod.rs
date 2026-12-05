@@ -215,7 +215,12 @@ fn draw_proxies(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
         .split(area);
 
     let auto = Paragraph::new(format!(
-        "Auto Select    当前节点：{}",
+        "{}    当前节点：{}",
+        if app.mihomo.auto_active {
+            "自动选择"
+        } else {
+            "手动选择"
+        },
         clean_node_name(&app.runtime.active_node)
     ))
     .block(Block::default().title(" Proxies ").borders(Borders::ALL))
@@ -233,20 +238,21 @@ fn draw_proxies(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
             RowRef::AutoSelect => {
                 let style = if idx == app.ui.cursor {
                     theme.hover
-                } else if app
-                    .mihomo
-                    .auto_group
-                    .as_ref()
-                    .map(|name| name == &app.runtime.active_node)
-                    .unwrap_or(false)
-                {
+                } else if app.mihomo.auto_active {
                     theme.active.add_modifier(Modifier::BOLD)
                 } else {
-                    theme.active
+                    theme.text
                 };
                 let name = app.mihomo.auto_group.as_deref().unwrap_or("Auto Select");
                 ListItem::new(Line::from(vec![
-                    Span::styled("[Auto] ", style),
+                    Span::styled(
+                        if app.mihomo.auto_active {
+                            "[Auto ON] "
+                        } else {
+                            "[Auto OFF] "
+                        },
+                        style,
+                    ),
                     Span::styled(clean_node_name(name), style),
                 ]))
             }
@@ -444,9 +450,11 @@ fn draw_rule_groups(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme)
                 active
             }),
         ]),
-        Line::raw("Enter 进入 | Space 启停 | J/K 调整顺序 | n 新建 | e 改目标 | m 改名 | x 删除"),
+        Line::raw(
+            "Enter 进入 | Space 启停 | J/K 降低/提高priority | n 新建 | e 改priority | m 改名 | x 删除",
+        ),
         Line::raw(format!(
-            "Search {search} | / 搜索 | t 切换显示 | 规则格式：TYPE,VALUE[,OPTION]"
+            "Search {search} | / 搜索 | t 切换显示 | 规则格式：地址 TYPE DIRECT/PROXY"
         )),
     ])
     .block(Block::default().title(" Rules ").borders(Borders::ALL))
@@ -498,7 +506,7 @@ fn draw_rule_groups(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme)
                 row_idx + 1,
                 state,
                 fit_middle_display_width(&group.name, 22, 6),
-                fit_middle_display_width(&group.target, 16, 6),
+                format!("priority:{}", group.priority),
                 group.rules.len()
             );
             let style = if row_idx == app.ui.cursor {
@@ -554,10 +562,10 @@ fn draw_rule_detail(frame: &mut Frame<'_>, area: Rect, app: &App, group_idx: usi
             Span::styled("Group   ", theme.header),
             Span::raw(&group.name),
             Span::raw("    "),
-            Span::styled("Target ", theme.header),
-            Span::raw(&group.target),
+            Span::styled("Priority ", theme.header),
+            Span::raw(format!("priority:{}", group.priority)),
         ]),
-        Line::raw("格式：DOMAIN-SUFFIX,google.com | IP-CIDR,1.1.1.1/32,no-resolve"),
+        Line::raw("格式：google.com DOMAIN_SUFFIX PROXY"),
         Line::raw("a 添加 | e 编辑 | x 删除 | J/K 调整顺序 | / 搜索 | t 制表/逗号 | Esc 返回"),
         Line::raw(format!("Search {search} | Display {display}")),
     ])
@@ -653,7 +661,7 @@ fn editable_group_line<'a>(
         ));
     } else {
         spans.push(Span::styled(
-            fit_middle_display_width(&group.target, 16, 6),
+            format!("priority:{}", group.priority),
             theme.hover,
         ));
     }
@@ -672,16 +680,7 @@ fn editable_group_line<'a>(
 }
 
 fn tabular_rule(raw: &str, width: usize) -> String {
-    let mut parts = raw.split(',').map(str::trim);
-    let kind = parts.next().unwrap_or_default();
-    let value = parts.next().unwrap_or_default();
-    let option = parts.collect::<Vec<_>>().join(",");
-    let line = if option.is_empty() {
-        format!("{kind:<16} {value}")
-    } else {
-        format!("{kind:<16} {value:<36} {option}")
-    };
-    fit_middle_display_width(&line, width.max(20), 10)
+    fit_middle_display_width(raw, width.max(20), 10)
 }
 
 fn cursor_line<'a>(
@@ -729,17 +728,17 @@ fn draw_status(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
         )
     } else if app.ui.page == Page::Rules {
         format!(
-            " {} | Enter 进入 | Space 启停 | l 展开 | h 收起 | J/K 调序 | ? 帮助",
+            " {} | Enter 进入 | Space 启停 | l 展开 | j 收起 | J/K 调序 | ? 帮助",
             app.ui.status
         )
     } else if app.ui.page == Page::Proxies {
         format!(
-            " {} | Tab 切换页面 | j/k 移动 | h/l 展开或列移动 | h h 全收起 | Enter 操作 | ? 帮助",
+            " {} | Tab 切换页面 | i/k 移动 | j/l 展开或列移动 | j j 全收起 | Enter 操作 | ? 帮助",
             app.ui.status
         )
     } else {
         format!(
-            " {} | Tab 切换页面 | j/k 移动 | h/l 调整数值 | Enter 操作 | ? 帮助",
+            " {} | Tab 切换页面 | i/k 移动 | j/l 调整数值 | Enter 操作 | ? 帮助",
             app.ui.status
         )
     };
@@ -754,7 +753,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
         Page::Rules if app.rules.detail_group.is_some() => vec![
             "Rule Group",
             "",
-            "j/k 或 ↑/↓        移动焦点",
+            "i/k 或 ↑/↓        移动焦点",
             "Enter / e          编辑当前规则",
             "a                  添加规则",
             "x                  删除规则",
@@ -768,7 +767,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
         Page::Rules => vec![
             "Rules",
             "",
-            "j/k 或 ↑/↓        移动焦点",
+            "i/k 或 ↑/↓        移动焦点",
             "Enter              进入分组",
             "Space              启用/停用分组",
             "l / →              展开分组预览",
@@ -783,8 +782,8 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
         Page::Proxies => vec![
             "Proxies",
             "",
-            "j/k 或 ↑/↓        移动焦点",
-            "h/l 或 ←/→        收起/展开或列移动",
+            "i/k 或 ↑/↓        移动焦点",
+            "j/l 或 ←/→        收起/展开或列移动",
             "连续两次 h/←      收起全部 Provider",
             "Enter / Space      选择节点或展开 Provider",
             "r                  刷新 Provider",
@@ -794,8 +793,8 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
         Page::General => vec![
             "General",
             "",
-            "j/k 或 ↑/↓        移动焦点",
-            "h/l 或 ←/→        调整布局数值",
+            "i/k 或 ↑/↓        移动焦点",
+            "j/l 或 ←/→        调整布局数值",
             "Enter              编辑当前配置项或打开日志",
         ],
     };

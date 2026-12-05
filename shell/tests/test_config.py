@@ -342,7 +342,7 @@ rules:
             [
                 "bash",
                 str(CLASH),
-                "config",
+                "providers",
                 "add",
                 "from-shell",
                 "-u",
@@ -382,7 +382,7 @@ rules:
                 "bash",
                 "-c",
                 (
-                    f"source {CLASH!s} env >/dev/null; "
+                    f"source {CLASH!s} sync env >/dev/null; "
                     "printf 'before=%s\\n' \"$http_proxy\"; "
                     f"{shlex.quote(sys.executable)} -c "
                     + shlex.quote(
@@ -425,8 +425,8 @@ rules:
 
         bash_text = bashrc.read_text(encoding="utf-8")
         zsh_text = zshrc.read_text(encoding="utf-8")
-        self.assertIn("clash env", bash_text)
-        self.assertIn("clash env", zsh_text)
+        self.assertIn("clash sync env", bash_text)
+        self.assertIn("clash sync env", zsh_text)
 
         bash_result = subprocess.run(
             [
@@ -468,7 +468,7 @@ rules:
 
     def test_shell_cache_commands_use_isolated_workspace(self) -> None:
         clean = subprocess.run(
-            ["bash", str(CLASH), "config", "cache-clean"],
+            ["bash", str(CLASH), "providers", "cache-clean"],
             cwd=PROJECT_DIR,
             env=self.shell_env(),
             check=True,
@@ -479,7 +479,7 @@ rules:
         self.assertIn("already clean", clean.stdout)
 
         update = subprocess.run(
-            ["bash", str(CLASH), "config", "cache-update"],
+            ["bash", str(CLASH), "providers", "cache-update"],
             cwd=PROJECT_DIR,
             env=self.shell_env(),
             check=False,
@@ -493,7 +493,7 @@ rules:
     @unittest.skipUnless(shutil.which("zsh"), "zsh 未安装")
     def test_zsh_config_list_uses_embedded_python_tool(self) -> None:
         result = subprocess.run(
-            ["zsh", str(CLASH), "config", "ls"],
+            ["zsh", str(CLASH), "providers", "ls"],
             cwd=PROJECT_DIR,
             env=self.shell_env(),
             check=True,

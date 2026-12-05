@@ -50,6 +50,8 @@ pub struct ProvidersResponse {
 
 #[derive(Debug, Deserialize, Clone, Default)]
 pub struct ProviderItem {
+    #[serde(default, rename = "vehicleType")]
+    pub vehicle_type: String,
     pub name: String,
     #[serde(default)]
     pub proxies: Vec<ProxyItem>,

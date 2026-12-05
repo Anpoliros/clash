@@ -26,3 +26,9 @@ __pycache__/
 /mihomo/rules/my-*.yaml
 /mihomo/rules/base-direct.yaml
 /mihomo/rules/base-proxy.yaml
+
+/mihomo/rules/*.rules
+
+# 本地运行数据与旧版本路径兼容链接
+/.runtime/
+/mihomo

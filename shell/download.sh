@@ -14,7 +14,7 @@ RUSTUP_BIN_NAME="rustup-init.sh"
 # #----路径定位----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-INSTALL_DIR="$PROJECT_DIR/bin"
+INSTALL_DIR="${CLASH_TUI_BIN_DIR:-${CLASH_DIR:-$PROJECT_DIR/.runtime}/bin}"
 INSTALL_BIN="$INSTALL_DIR/$INSTALL_BIN_NAME"
 
 # #----工具函数----
