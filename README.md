@@ -107,3 +107,8 @@ Rust：`cargo test --release --manifest-path tui/Cargo.toml`。
 官方 Release；获取失败会提示重试或显式 `init mihomo --latest`，不静默更换内核。
 TUI 继续下载本项目最新稳定 Release。版本和 Cargo.toml 应在发布前同步，版本号
 最终由维护者决定；本次不打 tag、不创建 Release。
+
+## 许可证
+
+本项目源码使用 [MIT](LICENSE)。Mihomo 是独立下载的第三方程序，遵循其自身许可证；
+内置 ruamel.yaml 的许可证保留在 `shell/vendor/ruamel.yaml.LICENSE`。
