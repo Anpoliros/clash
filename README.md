@@ -1,114 +1,125 @@
 # clash
 
-终端中的 Mihomo 管理工具：shell/sys/tun 模式切换、机场管理、文本规则和 TUI。
+在终端中管理 [Mihomo](https://github.com/MetaCubeX/mihomo)：切换代理模式、管理机场订阅、编辑分流规则，并通过 TUI 选择节点。
 
-## 目录
+支持 macOS 和 Linux。所有个人配置、内核和日志保存在项目内的 `.runtime/`，不会进入 Git。
 
-源码位于 `shell/` 和 `tui/`。所有本地运行数据保存在源码目录下的 `.runtime/`，
-已由 Git 忽略：
+## 初始化
 
-```text
-.runtime/
-  config.yaml             # 私有订阅、内核配置
-  rules/*.rules           # 个人分组规则
-  providers/              # 机场缓存
-  mihomo-darwin-arm64      # 平台对应的内核
-  bin/clash-tui           # TUI 可执行文件
-  logs/                   # 日志、错误历史、备份与系统代理快照
-  tui/config/ui.yaml      # TUI 偏好
-  cache.db
-```
-
-公开配置示例在 `examples/config.yaml`。内核、Geo 数据和 Web 面板均属于运行数据，
-不再放入源码版本。使用 `clash init` 初始化，或通过 `CLASH_DIR` 指定已有目录。`mihomo` 兼容链接仅供本机迁移期间旧进程使用。
-
-## 使用
+需要 Git、Python 3.9+，以及可访问 GitHub 的网络。使用预编译 TUI 无需 Rust。
 
 ```sh
-bash shell/setshell.sh install
-source ~/.zshrc
-clash -h
+git clone https://github.com/Anpoliros/clash.git
+cd clash
+bash shell/clash init
 ```
 
-`clash shell/sys/tun` 启动或切换模式，`clash off` 关闭；`clash on` 使用
-`CLASH_DEFAULT_MODE`（默认 shell）。`clash providers -h` 管理机场，
-`clash sync env` 同步当前 shell，`clash sync rules` 编译规则并热加载。
-`clash log --error` 查看错误历史。模式切换和同步详情见各子命令 `-h`。
+初始化会创建运行目录，然后询问是否下载内核、TUI，以及注册 zsh/bash。已有配置会保留，不会自动启动代理。
 
-## 文本规则
+```sh
+bash shell/clash init -y    # 所有可选项选择 yes
+source ~/.zshrc            # bash 用户执行 source ~/.bashrc
+```
+
+添加机场并启动：
+
+```sh
+clash providers add airport -u '你的订阅链接'
+clash shell
+clash tui
+```
+
+首次使用必须添加自己的机场。项目不提供代理服务；未配置机场时不会自动直连。
+
+## 常用命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `clash shell` | 为当前 shell 设置代理环境变量 |
+| `clash sys` | 设置系统代理，供遵循系统代理的应用使用 |
+| `clash tun` | 使用虚拟网卡接管流量，需要管理员权限 |
+| `clash off` | 停止内核并恢复本工具保存的系统代理设置 |
+| `clash status` | 查看状态和路径 |
+| `clash tui` | 打开终端界面 |
+| `clash providers` | 管理机场订阅 |
+| `clash sync` | 编译规则、热加载配置并同步当前 shell 环境 |
+| `clash log` | 查看实时日志 |
+| `clash log --error` | 查看错误历史 |
+
+三种模式可以直接切换，无需先关闭。`clash on` 默认进入 shell 模式，也可通过 `CLASH_DEFAULT_MODE=shell/sys/tun` 指定。系统代理支持 macOS 与 Linux GNOME/Ubuntu；其他 Linux 桌面可使用 shell 或 TUN。
+
+在子命令后加 `-h` 查看详细帮助，例如 `clash providers -h`、`clash sync -h`。
+
+## 分流规则
+
+在 `.runtime/rules/` 中创建普通文本文件，文件名就是分组名，例如 `my.rules`：
 
 ```text
 # priority: 100
 # enabled: true
+
 chatgpt.com DOMAIN_SUFFIX PROXY
 overleaf.com, DOMAIN_SUFFIX, DIRECT
+192.168.0.0/16 IP_CIDR DIRECT
 ```
 
-文件名即分组名。priority 越大越优先，0 最低，缺失时自动补 0；同值按名字典序。
-文件内从上到下匹配。规则类型中的下划线翻译为内核连字符。
-未命中以及没有规则时均使用代理兜底。TUI 分组页 `e` 编辑 priority，
-详情页编辑单条规则；导航上 i、下 k、左 j、右 l，方向键保留。
+每行依次为地址、匹配类型和 DIRECT/PROXY，逗号与空白可混用。支持空行和整行 `#` 注释。
 
-## 构建
-
-Rust 1.85+，构建不需要下载或启动 Mihomo：
+priority 越大越优先，0 最低；缺省时自动补 0。相同 priority 按组名字典序，组内从上到下首次匹配生效。未命中或没有规则时使用代理兜底。
 
 ```sh
-clash tui --build
+clash sync rules
 ```
 
-支持绝对路径的 `CARGO_TARGET_DIR`，构建产物安装到 `.runtime/bin/`。
+TUI 中也可以编辑规则、启停分组和修改 priority。导航为上 `i`、下 `k`、左 `j`、右 `l`，方向键保留；`?` 查看当前页帮助。
 
-## 初始化与下载
+## 下载与更新
 
 ```sh
-bash shell/clash init            # 第一次尚未注册 clash 时使用
-clash init                      # 创建目录，然后逐项询问
-clash init -y                   # 可选项全部 yes
-clash init tui                  # 仅下载最新正式 TUI
-clash init mihomo               # 下载开发验证时使用的固定内核
-clash init mihomo --latest      # 显式选择最新正式内核
+clash init tui                # 本项目最新稳定 Release 的 TUI
+clash init mihomo             # 开发验证版本的 Mihomo
+clash init mihomo --latest    # 显式改用最新稳定内核
+clash --version               # 项目版本及开发验证内核
 ```
 
-默认流程保留已有配置与规则，然后询问是否下载内核、TUI、注册 zsh、注册 bash。
-新配置为 controller 生成随机 secret，不包含示例订阅或机器专属 UID；未添加机场时
-明确拒绝流量。`clash providers add` 会移除初始占位，绑定新机场到自动/手动组。
-初始化不启动或热加载内核，不切换系统代理，不安装 Rust。
+v0.2.0 的开发验证内核为 Mihomo v1.19.34。内核从 Mihomo 官方 Release 下载，TUI 从本项目 Release 下载，按操作系统与 CPU 自动选择；文件通过 SHA-256 校验后安装，原文件保留为 `.previous`。
 
-下载从 GitHub API 查询 latest stable Release，根据当前系统及 CPU 选择对应资产：
+固定版本不可用时不会静默换版本，可重试或显式选择 `--latest`。下载更新不重启正在运行的内核。
 
-- TUI：`Anpoliros/clash` 的 `clash-tui-darwin-arm64`、`clash-tui-darwin-amd64`、
-  `clash-tui-linux-amd64-musl` 或 `clash-tui-linux-arm64-musl`，安装到 `.runtime/bin/`。
-- Mihomo：`MetaCubeX/mihomo` 官方 Release 的对应 `.gz`，解压到 `.runtime/`。
-  x86 使用 compatible 构建；Linux x86 保留历史安装文件名 `mihomo-linux-amd64-v1`。
+## 配置与日志
 
-下载必须通过 GitHub 资产 SHA-256 校验，失败保留旧文件；安装前保留一份 `.previous`。
-没有 Release、缺少对应平台产物或摘要时明确失败，继续其余初始化步骤，最终返回非零。
-Mac 下载产物会做本地 ad-hoc 签名，不代表 Apple 公证。
+```text
+.runtime/
+  config.yaml       # Mihomo 配置和私有订阅
+  rules/*.rules     # 分流规则
+  providers/        # 订阅缓存
+  bin/clash-tui     # TUI
+  logs/             # 运行日志、错误历史、配置备份
+```
 
-仓库的 `.github/workflows/release-tui.yml` 在发布正式 GitHub Release 后构建并上传
-四个平台的 TUI 与校验文件。构建结束前，初始化可能提示对应资产尚不存在；
-等待流水线完成后重试 `clash init tui`。目前首个正式 TUI Release 尚待发布。
+内核、Geo 数据和可选 Web 面板也放在 `.runtime/`。不要公开该目录。可用 `CLASH_DIR` 指定其他运行目录。
 
-旧 `clash tui --download rustup` 仅下载 rustup 脚本，供开发者使用；不执行脚本，
-普通用户使用预编译 Release 无需 Rust。旧 TUI 版本下载源是历史占位入口，
-请使用 `clash init tui`，不再依赖它。
+## 从 v0.1.0 迁移
 
-## 验证
+先备份旧配置，再将旧 `mihomo/` 的运行文件复制到新项目 `.runtime/`。重新执行初始化注册 shell；旧进程应在方便时手动关闭，再由新目录启动。
 
-Python：`python3 -m unittest discover -s shell/tests`。
-Rust：`cargo test --release --manifest-path tui/Cargo.toml`。
-测试使用隔离目录，不开关真实系统代理或内核。
+- `clash config` 改为 `clash providers`。
+- `clash env` 改为 `clash sync env`。
+- 原 YAML rule-provider 不会自动转换为文本规则；请将规则整理为 `.rules`，再执行 `clash sync rules`。同步会以文本规则重建分流规则，保留代理兜底。
+- v0.1.0 是旧 Linux 稳定实现的脱敏归档，不含本次 macOS、初始化和文本规则改造。
 
-## 发布版本与兼容基准
+## 开发
 
-`release.json` 记录项目版本和开发验证内核版本。`clash --version` 展示这两项；
-当前项目版本为 0.1.0，Mihomo 基准为 v1.19.34。`init mihomo` 使用该固定版本的
-官方 Release；获取失败会提示重试或显式 `init mihomo --latest`，不静默更换内核。
-TUI 继续下载本项目最新稳定 Release。版本和 Cargo.toml 应在发布前同步，版本号
-最终由维护者决定；本次不打 tag、不创建 Release。
+需要 Rust 1.85+。构建与测试：
+
+```sh
+bash shell/clash tui --build
+python3 -m unittest discover -s shell/tests
+cargo test --release --locked --manifest-path tui/Cargo.toml
+```
+
+支持绝对路径 `CARGO_TARGET_DIR`。测试使用隔离目录，不开关实际系统代理。
 
 ## 许可证
 
-本项目源码使用 [MIT](LICENSE)。Mihomo 是独立下载的第三方程序，遵循其自身许可证；
-内置 ruamel.yaml 的许可证保留在 `shell/vendor/ruamel.yaml.LICENSE`。
+项目源码采用 [MIT](LICENSE)。Mihomo 是独立下载的第三方程序，遵循其自身许可证；内置 ruamel.yaml 的许可证见 `shell/vendor/ruamel.yaml.LICENSE`。
