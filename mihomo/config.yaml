@@ -1,5 +1,5 @@
 # mihomo 公开示例配置：保留当前开发结构，仅替换订阅、密钥和机器标识。
-# 修改时间：2026-07-22 20:17:37 +08:00
+# 修改时间：2026-09-18 17:25:07 +08:00
 
 port: 7890
 socks-port: 7891
@@ -39,6 +39,8 @@ dns:
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
+    # cloudflared 绕过 TUN 后仍需从系统 DNS 获取真实的 Cloudflare 边缘地址。
+    - "+.argotunnel.com"
     - "*.lan"
     - "*.local"
     - "*.localhost"

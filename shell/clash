@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # clash 单入口：管理 mihomo 启停、日志、状态和订阅配置。
-# 修改时间：2026-07-28 18:15:12 +08:00
+# 修改时间：2026-09-18 16:48:00 +08:00
 
 # #----路径定位----
 if [ -n "${ZSH_VERSION:-}" ]; then
@@ -288,7 +288,7 @@ export_proxy_env() {
 }
 
 unset_proxy_env() {
-    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
 }
 
 proxy_env_signature() {
