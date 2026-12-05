@@ -129,3 +129,5 @@ Selector 成员边后从叶子向根提交。Rules 的首项向上跳转在分�
 的 tag 构建 macOS arm64/amd64 和 Linux arm64/amd64 musl 四个二进制，附加 SHA-256
 文件后上传到同一个 Release。初始化从 latest stable 选择平台资产，并使用 GitHub
 API 返回的资产摘要验证下载。流水线只构建 TUI，不打包 `.runtime` 或 Mihomo。
+
+发布前验证与边界见根目录 `docs/release-check.txt`。发布 metadata 位于 `release.json`，与 Cargo 版本一致；内核下载默认固定开发基准，`--latest` 是显式替换入口。

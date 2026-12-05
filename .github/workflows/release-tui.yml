@@ -48,7 +48,9 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then export CC=musl-gcc; fi
+          python3 -c 'import json,tomllib; from pathlib import Path; d=json.loads(Path("release.json").read_text()); c=tomllib.loads(Path("tui/Cargo.toml").read_text()); assert d["version"] == c["package"]["version"]'
           cargo build --locked --release --manifest-path tui/Cargo.toml --target "$BUILD_TARGET"
+          cargo test --locked --release --manifest-path tui/Cargo.toml --target "$BUILD_TARGET"
           cp "tui/target/$BUILD_TARGET/release/clash-tui" "$ASSET_NAME"
           if [[ "$RUNNER_OS" == macOS ]]; then codesign --force --sign - "$ASSET_NAME"; fi
           shasum -a 256 "$ASSET_NAME" > "$ASSET_NAME.sha256"

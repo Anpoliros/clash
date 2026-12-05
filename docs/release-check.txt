@@ -1,0 +1,30 @@
+发布前验证记录（2026-12-06）
+
+项目版本占位：0.1.0；开发验证内核：Mihomo v1.19.34。
+未打 tag、未创建 Release、未推送。
+
+版本与下载
+- release.json 统一记录项目版本和开发内核。
+- clash --version 与 clash-tui --version 显示开发基准。
+- init mihomo 默认请求官方 releases/tags/v1.19.34；--latest 显式请求 latest。
+- 固定版本不可用时不静默更换，提示用户选择 latest。
+- Release 工作流检查 Cargo 与项目版本一致，并在上传前运行测试。
+
+142（Linux x86_64，glibc 2.35）
+- 独立目录：/home/bczhang/clash-release-check。
+- 默认 GNU TUI 依赖 glibc 2.39，发现兼容问题；改为发布同类型 musl 静态产物后启动成功。
+- 官方固定版本内核下载与 SHA-256 校验成功。
+- Python 回归通过；完整最新回归在 macOS 再执行。
+- 使用 shell/tests/runtime-stability，禁用 TUN，仅绑定独立端口 27890/27891/29090。
+- 日本 A02 代理访问 Google：8/8 成功。
+- 连续热加载 3 次后访问：4/4 成功。
+- 删除全部 .rules：运行态仅 MATCH 到代理出口，访问 4/4 成功。
+- 测试结束进程仍存活；仅终止自建实例并清理含凭据测试目录。
+- 未变更既有 Mihomo、系统代理、Tailscale 或 Shadowrocket。
+
+实际验证边界
+- 本机 macOS ARM64，142 Linux AMD64 已验证。
+- macOS AMD64、Linux ARM64 需要 GitHub Actions 对应机器完成首轮构建测试。
+- 自有 TUI 正式 Release 尚未发布，真实 init tui 下载需等资产存在。
+- 首个许可证选择待维护者决定；不自动替维护者作授权选择。
+- 这是短时功能稳定性检查，不代表长时间压力测试。
