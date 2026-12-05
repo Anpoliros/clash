@@ -16,3 +16,9 @@ cache.db
 /mihomo/providers/*
 *.bak*
 __pycache__/
+
+/mihomo/mihomo-darwin-*
+/shell/tests/.macos-*/
+
+# 从个人 Shadowrocket 配置生成的本地规则，避免提交私有分流域名。
+/mihomo/rules/sr-*.yaml

@@ -1,5 +1,5 @@
 //! 应用状态与事件循环：明确拆分 UI state、runtime state 与 mihomo state。
-//! 修改时间：2026-07-28 18:15:12 +08:00
+//! 修改时间：2026-12-05 23:50:00 +08:00
 
 use std::{collections::HashMap, io};
 
@@ -30,8 +30,6 @@ const GENERAL_CONTENT_TOP: u16 = 3;
 const GENERAL_TOTAL_ROWS: usize = 18;
 const GENERAL_CURSOR_ROWS: [usize; GENERAL_MAX_CURSOR + 1] =
     [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 16, 17];
-const RULES_LIST_HEADER_ROWS: usize = 6;
-const RULES_DETAIL_HEADER_ROWS: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -1236,6 +1234,30 @@ impl App {
 
     fn keep_cursor_visible(&mut self) {
         let height = self.ui_visible_rows();
+        if self.ui.page == Page::Rules && self.rules.detail_group.is_none() {
+            // scroll 是分组索引；展开预览占用额外行，必须按绘制行数定位。
+            let indices = self.filtered_group_indices();
+            let cursor = self.ui.cursor.min(indices.len().saturating_sub(1));
+            self.ui.scroll = self.ui.scroll.min(cursor);
+            while self.ui.scroll < cursor {
+                let preceding: usize = indices[self.ui.scroll..cursor]
+                    .iter()
+                    .map(|index| {
+                        let group = &self.rules.groups[*index];
+                        1 + if group.expanded {
+                            group.rules.len().min(3)
+                        } else {
+                            0
+                        }
+                    })
+                    .sum();
+                if preceding < height {
+                    break;
+                }
+                self.ui.scroll += 1;
+            }
+            return;
+        }
         let cursor_row = self.cursor_display_row();
         if cursor_row < self.ui.scroll {
             self.ui.scroll = cursor_row;
@@ -1256,14 +1278,11 @@ impl App {
         match self.ui.page {
             Page::General => self.ui.terminal_height.saturating_sub(5).max(1) as usize,
             Page::Proxies => self.ui.terminal_height.saturating_sub(8).max(1) as usize,
-            Page::Rules => {
-                let header = if self.rules.detail_group.is_some() {
-                    RULES_DETAIL_HEADER_ROWS
-                } else {
-                    RULES_LIST_HEADER_ROWS
-                };
-                self.ui.terminal_height.saturating_sub(header as u16).max(1) as usize
-            }
+            Page::Rules => crate::ui::layout::rule_rows(
+                self.ui.terminal_width,
+                self.ui.terminal_height,
+                self.rules.detail_group.is_some(),
+            ),
         }
     }
 
@@ -1271,6 +1290,9 @@ impl App {
         match self.ui.page {
             Page::General => GENERAL_TOTAL_ROWS.saturating_sub(self.ui_visible_rows()),
             Page::Proxies => self.rows.len().saturating_sub(self.ui_visible_rows()),
+            Page::Rules if self.rules.detail_group.is_none() => {
+                self.rules_cursor_len().saturating_sub(1)
+            }
             Page::Rules => self
                 .rules_cursor_len()
                 .saturating_sub(self.ui_visible_rows()),
@@ -1304,8 +1326,9 @@ impl App {
             self.rebuild_rows();
         } else {
             self.fix_node_col();
-            self.keep_cursor_visible();
         }
+        // 列数变化只重建 Proxies 行；Rules 也要按新的窗口高度重新定位。
+        self.keep_cursor_visible();
     }
 
     fn calculate_node_columns(&self, width: u16) -> usize {
@@ -1823,6 +1846,89 @@ mod tests {
                 ..ProxyItem::default()
             }],
             ..ProviderItem::default()
+        }
+    }
+
+    #[test]
+    fn rules_focus_remains_in_rendered_list_with_previews_and_resize() {
+        use crate::config::rules_config::RuleGroup;
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut app = app();
+        app.ui.page = super::Page::Rules;
+        app.rules.groups = (0..40)
+            .map(|index| RuleGroup {
+                name: format!("test-group-{index:02}"),
+                target: "DIRECT".into(),
+                active: true,
+                expanded: index % 2 == 0,
+                path: PathBuf::new(),
+                rules: vec!["DOMAIN,example.org".into(); 5],
+            })
+            .collect();
+        for height in [24, 12, 40] {
+            app.set_viewport(100, height);
+            let mut terminal = Terminal::new(TestBackend::new(100, height)).unwrap();
+            for step in 0..80 {
+                app.move_cursor(if step < 40 { 1 } else { -1 });
+                terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+                let page =
+                    crate::ui::layout::root(ratatui::layout::Rect::new(0, 0, 100, height))[1];
+                let list = crate::ui::layout::rules(page, false)[1];
+                let buffer = terminal.backend().buffer();
+                let expected = &app.rules.groups[app.ui.cursor].name;
+                let visible = (list.y + 1..list.bottom() - 1).any(|row| {
+                    let line: String = (list.x + 1..list.right() - 1)
+                        .map(|col| buffer[(col, row)].symbol())
+                        .collect();
+                    line.contains(expected)
+                });
+                assert!(
+                    visible,
+                    "hidden cursor at height {height}, cursor {}, scroll {}",
+                    app.ui.cursor, app.ui.scroll
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rules_detail_focus_remains_inside_actual_rendered_height() {
+        use crate::config::rules_config::RuleGroup;
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut app = app();
+        app.ui.page = super::Page::Rules;
+        app.rules.groups = vec![RuleGroup {
+            name: "detail".into(),
+            target: "DIRECT".into(),
+            active: true,
+            expanded: false,
+            path: PathBuf::new(),
+            rules: (0..60)
+                .map(|i| format!("DOMAIN,rule-{i:02}.example"))
+                .collect(),
+        }];
+        app.rules.detail_group = Some(0);
+        for height in [24, 12, 40] {
+            app.set_viewport(100, height);
+            let mut terminal = Terminal::new(TestBackend::new(100, height)).unwrap();
+            for _ in 0..60 {
+                app.move_cursor(1);
+                terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+                let buffer = terminal.backend().buffer();
+                let page =
+                    crate::ui::layout::root(ratatui::layout::Rect::new(0, 0, 100, height))[1];
+                let list = crate::ui::layout::rules(page, true)[1];
+                let expected = format!("rule-{:02}.example", app.ui.cursor);
+                assert!(
+                    (list.y + 1..list.bottom() - 1).any(|row| {
+                        let line: String = (list.x + 1..list.right() - 1)
+                            .map(|col| buffer[(col, row)].symbol())
+                            .collect();
+                        line.contains(&expected)
+                    }),
+                    "hidden detail cursor at height {height}"
+                );
+            }
         }
     }
 

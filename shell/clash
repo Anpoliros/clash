@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # clash 单入口：管理 mihomo 启停、日志、状态和订阅配置。
-# 修改时间：2026-07-28 18:15:12 +08:00
+# 修改时间：2026-12-05 23:50:00 +08:00
 
 # #----路径定位----
 if [ -n "${ZSH_VERSION:-}" ]; then
@@ -14,7 +14,13 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CLASH_DIR="${CLASH_DIR:-$PROJECT_DIR/mihomo}"
-CLASH_BIN="${CLASH_BIN:-$CLASH_DIR/mihomo-linux-amd64-v1}"
+# macOS 使用独立内核文件名，保留 Linux 安装和 CLASH_BIN 覆盖方式。
+case "$(uname -s):$(uname -m)" in
+    Darwin:arm64) DEFAULT_CLASH_BIN="mihomo-darwin-arm64" ;;
+    Darwin:x86_64) DEFAULT_CLASH_BIN="mihomo-darwin-amd64" ;;
+    *) DEFAULT_CLASH_BIN="mihomo-linux-amd64-v1" ;;
+esac
+CLASH_BIN="${CLASH_BIN:-$CLASH_DIR/$DEFAULT_CLASH_BIN}"
 CONFIG_FILE="${CLASH_CONFIG:-$CLASH_DIR/config.yaml}"
 PID_FILE="${CLASH_PID:-$CLASH_DIR/mihomo.pid}"
 LOGS_DIR="${CLASH_LOGS_DIR:-$PROJECT_DIR/logs}"
@@ -25,6 +31,7 @@ TUI_BIN="$TUI_BIN_DIR/clash-tui"
 CONFIG_TOOL="$SCRIPT_DIR/config.py"
 ARCHIVE_TOOL="$SCRIPT_DIR/archive.py"
 CACHE_TOOL="$SCRIPT_DIR/provider_cache.py"
+SYSTEM_PROXY_TOOL="$SCRIPT_DIR/system_proxy.py"
 PYTHON_BIN="${CLASH_PYTHON:-python3}"
 STATE_LOCK_DIR="$CLASH_DIR/.clash.lock"
 DEFAULT_PROXY_PORT=7890
@@ -261,7 +268,7 @@ status_detail() {
         echo
         echo "Log"
         echo "  size: $(du -h "$LOG_FILE" 2>/dev/null | awk '{print $1}')"
-        echo "  time: $(stat -c '%y' "$LOG_FILE" 2>/dev/null | cut -d'.' -f1)"
+        echo "  time: $(file_timestamp "$LOG_FILE")"
     fi
 }
 
@@ -288,12 +295,27 @@ export_proxy_env() {
 }
 
 unset_proxy_env() {
-    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+}
+
+# BSD stat 与 GNU stat 的格式选项不同。
+file_timestamp() {
+    case "$(uname -s)" in
+        Darwin) stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$1" ;;
+        *) stat -c '%y' "$1" | cut -d'.' -f1 ;;
+    esac 2>/dev/null
+}
+
+file_signature() {
+    case "$(uname -s)" in
+        Darwin) stat -f '%Fm:%Fc:%z:%i' "$1" ;;
+        *) stat -c '%y:%s:%i' "$1" ;;
+    esac 2>/dev/null || printf 'missing'
 }
 
 proxy_env_signature() {
     local config_stamp pid state
-    config_stamp="$(stat -c '%y:%s:%i' "$CONFIG_FILE" 2>/dev/null || printf 'missing')"
+    config_stamp="$(file_signature "$CONFIG_FILE")"
     pid="$(pid_value)"
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
         state="running"
@@ -576,7 +598,7 @@ tui_build() {
 
     (cd "$TUI_DIR" && cargo build --release) || return 1
     mkdir -p "$TUI_BIN_DIR" || return 1
-    cp "$TUI_DIR/target/release/clash-tui" "$TUI_BIN" || return 1
+    cp "${CARGO_TARGET_DIR:-$TUI_DIR/target}/release/clash-tui" "$TUI_BIN" || return 1
     chmod +x "$TUI_BIN" || return 1
     info "TUI built: $TUI_BIN"
 }
@@ -615,6 +637,13 @@ tui_cmd() {
     esac
 }
 
+# #----系统代理----
+system_proxy_cmd() {
+    require_config_tool || return 1
+    "$PYTHON_BIN" "$SYSTEM_PROXY_TOOL" --config "$CONFIG_FILE" \
+        --state "$LOGS_DIR/system-proxy/state.json" "$@"
+}
+
 # #----帮助----
 usage() {
     cat <<'EOF'
@@ -625,6 +654,8 @@ usage() {
   clash tun             TUN 模式启动 mihomo，会先进行 sudo 验证
   clash off             停止 mihomo，并清理代理环境变量
   clash env             根据 mihomo 状态同步当前 shell 的代理环境变量
+  clash sys [on|off|status]  设置、恢复或查询系统代理（不启停内核）
+  clash sys on --service Wi-Fi  macOS 只设置指定网络服务
   clash log             使用 less +F 跟随最近一次运行日志
   clash tui             运行、构建或开发终端界面
   clash config add      添加订阅 Provider 到 config.yaml
@@ -658,6 +689,7 @@ main() {
             ;;
         status) status_detail ;;
         log) show_log ;;
+        sys) with_state_lock system_proxy_cmd "$@" ;;
         tui) tui_cmd "$@" ;;
         config) with_state_lock config_cmd "$@" ;;
         help|-h|--help) usage ;;

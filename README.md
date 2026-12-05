@@ -83,3 +83,109 @@ clash
     ├── tests                 # 隔离配置 fixture 与回归测试
     └── setshell.sh           # 向 zshrc/bashrc 注入 clash 函数
 ```
+
+## macOS 本地构建
+
+<!-- macOS 适配说明，修改时间：2026-12-05 22:45:00 +08:00 -->
+
+Apple Silicon 使用官方 `mihomo-darwin-arm64` 内核，Intel Mac 使用
+`mihomo-darwin-amd64`，文件放在 mihomo 工作目录中；也可用 `CLASH_BIN`
+指定路径。官方发布包的文件名包含版本号，解压后需改为上述名称并赋予执行权限。
+
+```sh
+cd ~/base/clash
+cargo build --release --manifest-path tui/Cargo.toml
+mkdir -p bin
+cp tui/target/release/clash-tui bin/clash-tui
+bash shell/setshell.sh install
+```
+
+使用内存盘 Rust 环境时，可设置：
+
+```sh
+export CARGO_HOME=/Volumes/midipnp-build/cargo
+export RUSTUP_HOME=/Volumes/midipnp-build/rustup
+export CARGO_TARGET_DIR=/Volumes/midipnp-build/target/clash
+export PATH="$HOME/.cargo/bin:$PATH"
+bash shell/clash tui --build
+```
+
+`clash tui --build` 支持绝对路径的 `CARGO_TARGET_DIR`。`tui --download`
+仍是 Linux 发布包占位脚本，当前 macOS 使用源码构建。
+
+Shell 注册兼容 BSD sed，日志时间和配置变更检测兼容 BSD stat。
+TUI 使用 POSIX 信号 0 检查 PID，支持 Linux 和 macOS。
+
+macOS TUN 设备名需以 `utun` 开头，`auto-redirect` 仅 Linux 支持；迁移前
+检查自己的 `tun` 配置。现有配置中的 `exclude-uid: [996]` 属于 Linux 用户规则，
+迁移到 macOS 时需要移除或重新设计排除方式。TUN 需要 sudo。项目内核验证使用
+`shell/tests/` 隔离目录；不停止或重启已有服务。
+
+参考：[官方发行包](https://github.com/MetaCubeX/mihomo/releases)、
+[TUN 配置](https://wiki.metacubex.one/config/inbound/tun/)。
+
+## 迁移订阅与 Shadowrocket 规则
+
+<!-- 修改时间：2026-12-05 23:25:00 +08:00 -->
+
+复制 Provider 的 YAML 缓存只会带上节点，流量和到期时间来自订阅服务器的
+`subscription-userinfo` 响应头。迁移后如果 `remain/expire` 显示 `-`，在内核运行时
+执行 `clash config cache-update`，让内核重新获取并保存订阅信息；更新失败的 Provider
+可以单独重试。无需切换代理模式或重启服务。
+
+Shadowrocket 当前配置文件名可从其共享容器偏好中的
+`group.com.liguangming.CurrentRuleFileName` 读取；原始配置数据库位于应用容器的
+`Data/Documents/Databases/`。使用只读导出工具：
+
+```sh
+python3 shell/import_shadowrocket.py /path/to/current.db --output logs/shadowrocket-export.yaml
+```
+
+工具按 `created` 降序保留规则优先级，将 `PROXY` 映射到 `节点选择`，
+`FINAL` 转为 `MATCH`，并规范化 CIDR 网段。导出文件包括 `rules`、`hosts` 和
+`unsupported`。User-Agent 匹配及 URL rewrite 保留在 `unsupported`，需要另行处理。
+导出后先在 `shell/tests/` 的隔离目录中校验，再备份并写入本地配置、通过 controller
+热加载。工具本身只导出，不修改 Shadowrocket 或启停代理。
+
+导入后希望在 TUI 的 Rules 页管理时，导出为连续策略分组：
+
+```sh
+python3 shell/import_shadowrocket.py /path/to/current.db \
+  --output logs/shadowrocket-export.yaml --tui-rules-dir shell/tests/.macos-import/rules
+```
+
+导出目录的父目录应先创建；最终规则文件需安装到 mihomo 工作目录的 `rules/`。
+将导出的 `rule-providers` 合并到主配置、替换 `rules` 后，隔离校验并热加载。
+分组使用 `sr-001-direct`、`sr-002-proxy` 等名称，只合并连续且目标相同的规则，
+保留原匹配顺序及 `no-resolve`。末尾 `MATCH` 留在主配置。
+TUI 当前只在打开时读取规则分组，外部更新配置后需退出并重新执行 `clash tui`。
+
+## 系统代理
+
+<!-- 修改时间：2026-12-05 23:50:00 +08:00 -->
+
+```sh
+clash sys                         # 启用系统 HTTP/HTTPS 及可用的 SOCKS 代理
+clash sys on --service Wi-Fi       # macOS：只配置指定网络服务
+clash sys status                   # 读取当前系统代理
+clash sys off                      # 恢复首次启用前保存的设置
+```
+
+支持 macOS 的 `networksetup` 与 Linux GNOME/Ubuntu 的 `gsettings`。
+macOS 默认配置所有已启用的网络服务，写入时由 `sudo` 验证权限；
+Linux 写入当前用户的 GNOME 桌面设置，SSH 下可使用该用户已有的会话总线。
+KDE 和没有桌面代理设置的 Linux 暂不支持。
+
+`sys` 使用现有内核配置中的 `mixed-port` 或 HTTP/SOCKS 端口，启用前检查 HTTP
+端口可连接；它不启动、停止内核，也不修改 TUN。内核未运行时先按需要启动内核。
+设置系统代理只影响遵循桌面代理设置的应用，命令行程序仍可能需要 `clash env`
+或 TUN。
+
+原设置保存在 `logs/system-proxy/state.json`，重复启用不会覆盖首次快照；失败时
+尝试回滚并保留快照供 `off` 重试。`off` 没有快照时不会关闭其他软件的代理。
+macOS 会保存 HTTP/HTTPS/SOCKS、PAC 和自动发现状态；代理绕过列表保持原样。
+已有认证代理会拒绝覆盖，避免丢失无法读取的原密码。
+
+验证系统代理使用 `shell/tests/test_system_proxy.py` 的隔离执行器；实际桌面设置
+仅做状态读取，不在回归测试中开关。Rules 滚动回归使用 ratatui TestBackend
+验证焦点实际出现在列表内容区，包括展开预览和缩放窗口。

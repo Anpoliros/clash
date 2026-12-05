@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """配置工具回归测试；所有临时文件都位于 shell/tests。
 
-修改时间：2026-07-28 18:15:12 +08:00
+修改时间：2026-12-05 22:45:00 +08:00
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -383,8 +384,13 @@ rules:
                 (
                     f"source {CLASH!s} env >/dev/null; "
                     "printf 'before=%s\\n' \"$http_proxy\"; "
-                    "sed -i 's/port: 7890/port: 8899/' \"$CLASH_CONFIG\"; "
-                    "_clash_auto_env; "
+                    f"{shlex.quote(sys.executable)} -c "
+                    + shlex.quote(
+                        "from pathlib import Path; import sys; p = Path(sys.argv[1]); "
+                        "p.write_text(p.read_text().replace('port: 7890', 'port: 8899'))"
+                    )
+                    + ' "$CLASH_CONFIG"; '
+                    + "_clash_auto_env; "
                     "printf 'after=%s\\n' \"$http_proxy\""
                 ),
             ],

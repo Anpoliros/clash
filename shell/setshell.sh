@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 注册 clash 单入口函数，让 on/off 能影响当前 shell 的代理环境变量。
-# 修改时间：2026-07-28 18:15:12 +08:00
+# 修改时间：2026-12-05 22:45:00 +08:00
 
 set -euo pipefail
 
@@ -19,10 +19,19 @@ CLASH_QUIET=1 clash env
 unset CLASH_QUIET
 $BLOCK_END"
 
+# 通过临时文件兼容 BSD/GNU sed，写回时保留 rc 文件及符号链接。
+clear_block() {
+    local file="$1" tmp_file
+    tmp_file="$(mktemp "${file}.clash.XXXXXX")"
+    sed "/$BLOCK_START/,/$BLOCK_END/d" "$file" > "$tmp_file"
+    cat "$tmp_file" > "$file"
+    rm -f "$tmp_file"
+}
+
 inject() {
     local file="$1"
     [ -f "$file" ] || return 0
-    sed -i "/$BLOCK_START/,/$BLOCK_END/d" "$file"
+    clear_block "$file"
     printf '\n%s\n' "$FUNCTION_BLOCK" >> "$file"
     echo "Updated $file"
 }
@@ -30,7 +39,7 @@ inject() {
 remove_block() {
     local file="$1"
     [ -f "$file" ] || return 0
-    sed -i "/$BLOCK_START/,/$BLOCK_END/d" "$file"
+    clear_block "$file"
     echo "Updated $file"
 }
 

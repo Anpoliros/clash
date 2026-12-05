@@ -1,6 +1,7 @@
 //! UI 渲染入口：组合顶部标签、页面内容与全屏日志浮层。
-//! 修改时间：2026-07-28 18:15:12 +08:00
+//! 修改时间：2026-12-05 23:50:00 +08:00
 
+pub(crate) mod layout;
 mod subscription;
 pub mod theme;
 
@@ -20,14 +21,7 @@ use self::theme::Theme;
 // #----主渲染----
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let theme = Theme::default();
-    let root = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(2),
-            Constraint::Min(1),
-            Constraint::Length(1),
-        ])
-        .split(frame.area());
+    let root = layout::root(frame.area());
 
     draw_tabs(frame, root[0], app, &theme);
     match app.ui.page {
@@ -425,10 +419,7 @@ fn draw_rules(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
 }
 
 fn draw_rule_groups(frame: &mut Frame<'_>, area: Rect, app: &App, theme: &Theme) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(5), Constraint::Min(1)])
-        .split(area);
+    let chunks = layout::rules(area, false);
     let active = app
         .rules
         .groups
@@ -545,10 +536,7 @@ fn draw_rule_detail(frame: &mut Frame<'_>, area: Rect, app: &App, group_idx: usi
     let Some(group) = app.rules.groups.get(group_idx) else {
         return;
     };
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(6), Constraint::Min(1)])
-        .split(area);
+    let chunks = layout::rules(area, true);
     let search = if app.ui.rule_input == Some(RuleInput::Search) {
         format!("{}_", app.ui.input_buffer)
     } else if app.rules.search.is_empty() {

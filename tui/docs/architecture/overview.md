@@ -33,7 +33,7 @@
 | `RuntimeState` | Proxy/TUN 状态、代理端口、管理端口、PID、当前节点 |
 | `MihomoState` | mihomo 版本、根选择组、真实节点组、Provider 视图 |
 
-周期性 `Tick` 会刷新进程状态；当 mihomo 正在运行且 tick 满足间隔时，重新读取用户配置中的 Provider 顺序，并同步 `/version`、`/configs`、`/proxies` 和 `/providers/proxies`。配置顺序只影响展示顺序，不会过滤 API 返回的新 Provider。
+周期性 `Tick` 会通过 PID 和 POSIX 信号 0 刷新进程状态（兼容 Linux/macOS）；当 mihomo 正在运行且 tick 满足间隔时，重新读取用户配置中的 Provider 顺序，并同步 `/version`、`/configs`、`/proxies` 和 `/providers/proxies`。配置顺序只影响展示顺序，不会过滤 API 返回的新 Provider。
 
 ## 外部接口
 
